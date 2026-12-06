@@ -251,7 +251,10 @@ def _read_rar_comicinfo(filepath: str) -> Union[bytes, None]:
     return extracted.stdout.encode('utf-8')
 
 
-def read_comicinfo(filepath: str) -> Union[ComicInfoData, None]:
+def read_comicinfo(
+    filepath: str,
+    sources: Union[Dict[str, int], None] = None
+) -> Union[ComicInfoData, None]:
     """Read embedded ComicInfo.xml metadata from CBZ/ZIP or CBR/RAR.
 
     Successful parses are checkpointed in Kapowarr's database using the file's
@@ -267,6 +270,11 @@ def read_comicinfo(filepath: str) -> Union[ComicInfoData, None]:
     Args:
         filepath (str): Path to a comic archive.
 
+        sources (Union[Dict[str, int], None], optional): When given, the
+            ``cache`` or ``archive`` count in it goes up by one, depending on
+            whether the metadata came from the cache or the archive had to be
+            opened. Used for Library Import progress. Defaults to None.
+
     Returns:
         Union[ComicInfoData, None]: Parsed metadata, or ``None`` when no usable
             ComicInfo.xml can be read.
@@ -277,7 +285,12 @@ def read_comicinfo(filepath: str) -> Union[ComicInfoData, None]:
 
     cached_metadata = get_cached_comicinfo(filepath)
     if cached_metadata is not None:
+        if sources is not None:
+            sources['cache'] = sources.get('cache', 0) + 1
         return cached_metadata
+
+    if sources is not None:
+        sources['archive'] = sources.get('archive', 0) + 1
 
     try:
         if extension in _ZIP_COMIC_EXTENSIONS:

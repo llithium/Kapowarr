@@ -9,7 +9,8 @@ from json import JSONDecodeError
 from re import IGNORECASE, compile
 from threading import Lock
 from time import monotonic
-from typing import Any, AsyncGenerator, Dict, Iterable, List, Sequence, Union
+from typing import (Any, AsyncGenerator, Callable, Dict, Iterable, List,
+                    Sequence, Union)
 
 from aiohttp import ContentTypeError
 from aiohttp.client_exceptions import ClientError
@@ -106,6 +107,11 @@ class _ComicVineRequestGate:
     def release(self) -> None:
         self._lock.release()
 
+    def cooldown_remaining(self) -> float:
+        """Seconds until ComicVine requests are allowed again after a rate
+        limit, or 0 when they are allowed now."""
+        return max(0.0, self._blocked_until - monotonic())
+
     def mark_rate_limited(self,
     retry_after: Union[float,
      None] = None) -> float:
@@ -119,6 +125,11 @@ class _ComicVineRequestGate:
 
 
 _cv_request_gate = _ComicVineRequestGate()
+
+
+def comicvine_cooldown_remaining() -> float:
+    """Seconds left in the current ComicVine rate-limit cooldown, or 0."""
+    return _cv_request_gate.cooldown_remaining()
 
 
 def _clean_description(description: str, short: bool = False) -> str:
@@ -851,7 +862,8 @@ class ComicVine:
     async def filenames_to_cvs(
         self,
         file_groups: Dict[int, Dict[str, FilenameData]],
-        only_english: bool
+        only_english: bool,
+        on_search: Union[Callable[[int, int, str], None], None] = None
     ) -> Dict[int, Dict[str, Any]]:
         """Match groups of filenames to CV volumes.
 
@@ -860,6 +872,11 @@ class ComicVine:
                 Is a mapping from group number to a mapping of filename to
                 filename data for all files in that group.
             only_english (bool): Only match to english volumes.
+            on_search (Callable[[int, int, str], None], optional): Called
+                before the first search and after every finished one, with the
+                number of finished searches, the number of searches in total
+                and the title that just finished (empty before the first).
+                Defaults to None.
 
         Returns:
             Dict[int, Dict[str, Any]]: A mapping from the group number to its CV
@@ -875,13 +892,28 @@ class ComicVine:
         # Search for each title in batches. The process-wide API gate keeps the
         # gathered searches serial and stops queued calls after a rate limit.
         titles_to_results: Dict[str, List[VolumeMetadata]] = {}
+        searches_done = 0
+
+        async def search(title: str) -> List[VolumeMetadata]:
+            nonlocal searches_done
+            result = await self.search_volumes(
+                title, allow_rate_limit_reached=True
+            )
+            searches_done += 1
+            if on_search is not None:
+                on_search(searches_done, len(titles_to_groups), title)
+            return result
+
+        if on_search is not None:
+            on_search(0, len(titles_to_groups), '')
+
         async for title_batch in self.__sleep_iter(
             batched(list(titles_to_groups), 10), 10
         ):
             titles_to_results.update(dict(zip(
                 title_batch,
                 await gather(*(
-                    self.search_volumes(title, allow_rate_limit_reached=True)
+                    search(title)
                     for title in title_batch
                 ))
             )))

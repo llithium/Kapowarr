@@ -480,6 +480,56 @@ function libraryImportContext() {
 	return code => vm.runInContext(code, ctx);
 }
 
+function libraryImportProgressContext() {
+	const source = read('frontend/static/js/library_import.js');
+	const logic = source.slice(source.indexOf('const LI_PROGRESS_STEPS'), source.indexOf('function renderLibraryImportProgress'));
+	const ctx = context({});
+	vm.createContext(ctx);
+	vm.runInContext(logic, ctx);
+	return code => vm.runInContext(code, ctx);
+}
+
+test('import progress names the step, counts and a slow iCloud file', () => {
+	const run = libraryImportProgressContext();
+	const snapshot = {
+		state: 'running',
+		current: 'Image/Saga/Saga 001.cbz',
+		current_for: 12,
+		steps: [
+			{label: 'Finding comic files', status: 'done', fraction: 1},
+			{label: 'Reading filenames and ComicInfo.xml', status: 'active', done: 1234, total: 5000, unit: 'files', fraction: 0.25, eta: 200},
+			{label: 'Checking series already in your library', status: 'pending', fraction: 0},
+			{label: 'Looking up the rest on ComicVine', status: 'pending', fraction: 0},
+			{label: 'Building the review list', status: 'pending', fraction: 0}
+		]
+	};
+	const view = JSON.parse(run(`JSON.stringify(describeProgress(${JSON.stringify(snapshot)}))`));
+	assert.equal(view.step_line, 'Step 2 of 5: Reading filenames and ComicInfo.xml');
+	assert.equal(view.counts, `${(1234).toLocaleString()} of ${(5000).toLocaleString()} files`);
+	assert.equal(view.eta, 'about 3 min left');
+	assert.equal(view.slow_file, true);
+	assert.deepEqual(view.segments.map(s => s.status), ['done', 'active', 'pending', 'pending', 'pending']);
+
+	snapshot.current_for = 2;
+	assert.equal(run(`describeProgress(${JSON.stringify(snapshot)}).slow_file`), false);
+
+	// A running step without a total has no counts and an unknown fraction
+	const placeholder = JSON.parse(run(`JSON.stringify(describeProgress(placeholderProgress('scan')))`));
+	assert.equal(placeholder.counts, '');
+	assert.equal(placeholder.segments[0].fraction, null);
+	assert.equal(placeholder.step_line, 'Step 1 of 5: Finding comic files');
+	assert.equal(run(`describeProgress(placeholderProgress('import')).step_line`), 'Importing matched series');
+});
+
+test('import progress time left reads naturally', () => {
+	const run = libraryImportProgressContext();
+	assert.equal(run('formatTimeLeft(null)'), '');
+	assert.equal(run('formatTimeLeft(20)'), 'less than a minute left');
+	assert.equal(run('formatTimeLeft(600)'), 'about 10 min left');
+	assert.equal(run('formatTimeLeft(3600)'), 'about 1 h left');
+	assert.equal(run('formatTimeLeft(5400)'), 'about 1 h 30 min left');
+});
+
 function importResult(group_number, filepath, cv, conflict = null) {
 	return {group_number, filepath, file_title: filepath, metadata_source: 'filename', comicinfo: null, cv, conflict};
 }
@@ -512,7 +562,7 @@ test('import payload only holds ready groups, never guesses, gaps, exclusions or
 		importResult(5, 'conflict', {id: 50, match_source: 'comicinfo-id'}, 'exists')
 	])})`);
 	run('LIState.groups.get(4).excluded = true');
-	assert.deepEqual(JSON.parse(run('JSON.stringify(importPayload())')), [{filepath: 'tagged', id: 10}]);
+	assert.deepEqual(JSON.parse(run('JSON.stringify(importPayload())')), [{filepath: 'tagged', id: 10, title: 'tagged'}]);
 
 	// Accepting the guess and matching the gap by hand makes both importable.
 	run("LIState.groups.get(2).manual = true; LIState.groups.get(3).cv = {id: 30}; LIState.groups.get(3).manual = true");
