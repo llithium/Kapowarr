@@ -1131,7 +1131,8 @@ function loadProposal(api_key) {
 function importPayload() {
 	return [...LIState.groups.values()]
 		.filter(g => READY_BUCKETS.has(groupBucket(g)))
-		.flatMap(g => g.files.map(f => ({filepath: f.filepath, id: g.cv.id})));
+		// The title is only for the progress screen while the series is added.
+		.flatMap(g => g.files.map(f => ({filepath: f.filepath, id: g.cv.id, title: g.cv.title || groupName(g)})));
 };
 
 function importLibrary(api_key) {

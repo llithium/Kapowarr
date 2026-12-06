@@ -562,7 +562,7 @@ test('import payload only holds ready groups, never guesses, gaps, exclusions or
 		importResult(5, 'conflict', {id: 50, match_source: 'comicinfo-id'}, 'exists')
 	])})`);
 	run('LIState.groups.get(4).excluded = true');
-	assert.deepEqual(JSON.parse(run('JSON.stringify(importPayload())')), [{filepath: 'tagged', id: 10}]);
+	assert.deepEqual(JSON.parse(run('JSON.stringify(importPayload())')), [{filepath: 'tagged', id: 10, title: 'tagged'}]);
 
 	// Accepting the guess and matching the gap by hand makes both importable.
 	run("LIState.groups.get(2).manual = true; LIState.groups.get(3).cv = {id: 30}; LIState.groups.get(3).manual = true");

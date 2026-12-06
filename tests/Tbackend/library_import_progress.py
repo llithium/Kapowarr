@@ -251,12 +251,16 @@ class ImportReportsProgress(unittest.TestCase):
             def record(*_args, **_kwargs):
                 seen.append(library_import_progress.snapshot('imp')['current'])
 
+            def add(*_args, **_kwargs):
+                record()
+                raise VolumeAlreadyAdded(796, 11)
+
             with patch(
                 'backend.features.library_import.RootFolders.get_all',
                 return_value=[SimpleNamespace(folder=root, id=7)]
             ), patch(
                 'backend.features.library_import.Library.add',
-                side_effect=VolumeAlreadyAdded(796, 11)
+                side_effect=add
             ), patch(
                 'backend.features.library_import.Library.get_volume',
                 return_value=volume
@@ -270,12 +274,16 @@ class ImportReportsProgress(unittest.TestCase):
                 side_effect=record
             ):
                 import_library(
-                    [{'id': 796, 'filepath': filepath}],
+                    [{'id': 796, 'filepath': filepath,
+                      'title': 'Batman (1940)'}],
                     rename_files=True,
                     progress_id='imp'
                 )
 
+        # The name the page sent is shown while the series is being added,
+        # before Kapowarr has its own record of it.
         self.assertEqual(seen, [
+            'Batman (1940): adding the series',
             'Batman (1940): linking files to issues',
             'Batman (1940): renaming files'
         ])

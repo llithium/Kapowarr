@@ -1239,8 +1239,12 @@ def _import_library(
     conflicts: List[Dict[str, str]] = []
 
     cvid_to_filepath: Dict[int, List[str]] = {}
+    cvid_to_title: Dict[int, str] = {}
     for m in matches:
         cvid_to_filepath.setdefault(m['id'], []).append(m['filepath'])
+        title = m.get('title')
+        if isinstance(title, str) and title.strip():
+            cvid_to_title.setdefault(m['id'], title.strip()[:200])
     LOGGER.debug(f'id_to_filepath: {cvid_to_filepath}')
 
     progress = library_import_progress
@@ -1273,7 +1277,10 @@ def _import_library(
     for volume_index, (cv_id, files) in enumerate(cvid_to_filepath.items()):
         files_done = files_before
         files_before += len(files)
-        volume_name = f'ComicVine volume 4050-{cv_id}'
+        volume_name = (
+            cvid_to_title.get(cv_id)
+            or f'ComicVine volume 4050-{cv_id}'
+        )
         report(volume_index, volume_name, 'adding the series')
 
         # Find root folder that media is in

@@ -778,9 +778,14 @@ class VolumeMetadata(TypedDict):
     issues: Union[List[IssueMetadata], None]
 
 
-class CVFileMapping(TypedDict):
+class _CVFileMappingRequired(TypedDict):
     id: int
     filepath: str
+
+
+class CVFileMapping(_CVFileMappingRequired, total=False):
+    title: str
+    "Name of the matched series, shown while it is being added"
 
 
 class DownloadGroup(TypedDict):
