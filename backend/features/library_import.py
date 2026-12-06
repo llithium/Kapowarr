@@ -5,7 +5,7 @@ from glob import glob
 from itertools import chain
 from os.path import abspath, basename, dirname, exists, isfile, join, splitext
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 from backend.base.custom_exceptions import (CVRateLimitReached,
                                             InvalidKeyValue,
@@ -21,11 +21,15 @@ from backend.base.files import (change_basefolder, common_folder,
 from backend.base.helpers import (extract_year_from_date,
                                   force_suffix, normalise_string)
 from backend.base.logging import LOGGER
+from backend.features.library_import_progress import (IMPORT_STEPS,
+                                                      SCAN_STEPS,
+                                                      library_import_progress)
 from backend.implementations.comicinfo import (ComicInfoData,
                                                comicinfo_to_filename_data,
                                                read_comicinfo)
 from backend.implementations.comicinfo_cv import match_comicinfo_ids
-from backend.implementations.comicvine import ComicVine
+from backend.implementations.comicvine import (ComicVine,
+                                               comicvine_cooldown_remaining)
 from backend.implementations.file_matching import scan_files, set_file_matching
 from backend.implementations.matching import match_title
 from backend.implementations.naming import (generate_volume_folder_name,
@@ -609,7 +613,51 @@ def _add_match_previews(
     return
 
 
+def _plural(count: int, word: str, plural: Optional[str] = None) -> str:
+    return f'{count:,} {word if count == 1 else (plural or word + "s")}'
+
+
+def _display_path(path: str, root_folders: Iterable[str]) -> str:
+    """Path relative to its root folder, for showing in progress updates."""
+    for root_folder in root_folders:
+        prefix = force_suffix(root_folder)
+        if path.startswith(prefix):
+            return path[len(prefix):]
+    return path
+
+
+def _cooldown_text(seconds: float) -> str:
+    minutes = int(seconds // 60) + (1 if seconds % 60 else 0)
+    if minutes <= 1:
+        return 'in about a minute'
+    return f'in about {minutes} minutes'
+
+
 def propose_library_import(
+    folder_filter: Union[str, None] = None,
+    limit: int = 20,
+    limit_parent_folder: bool = False,
+    only_english: bool = True,
+    progress_id: Union[str, None] = None
+) -> List[Dict[str, Any]]:
+    """Get unimported files and suggest a matching ComicVine volume. See
+    `_propose_library_import` for the details. Progress is reported to
+    `library_import_progress` under `progress_id` while the scan runs.
+    """
+    library_import_progress.start('scan', SCAN_STEPS, progress_id)
+    try:
+        result = _propose_library_import(
+            folder_filter, limit, limit_parent_folder, only_english
+        )
+    except Exception as e:
+        library_import_progress.finish(error=type(e).__name__)
+        raise
+
+    library_import_progress.finish()
+    return result
+
+
+def _propose_library_import(
     folder_filter: Union[str, None] = None,
     limit: int = 20,
     limit_parent_folder: bool = False,
@@ -649,12 +697,14 @@ def propose_library_import(
         List[Dict[str, Any]]: The list of files and their matches.
     """
     LOGGER.info('Loading library import')
+    progress = library_import_progress
 
     # Get all files in all root folders (with filter applied if given)
     root_folders = {
         abspath(r)
         for r in RootFolders().get_folder_list()
     }
+    progress.begin('find', detail='Listing your root folders')
 
     if folder_filter:
         scan_folders = set((
@@ -669,10 +719,28 @@ def propose_library_import(
     else:
         scan_folders = root_folders.copy()
 
-    all_files = chain.from_iterable(
-        list_files(f, FileConstants.CONTENT_EXTENSIONS)
-        for f in scan_folders
-    )
+    folders_listed = 0
+    files_listed = 0
+
+    def on_folder(folder: str, found: int) -> None:
+        nonlocal folders_listed
+        folders_listed += 1
+        progress.update(
+            'find',
+            detail=(
+                f'Looked in {_plural(folders_listed, "folder")}, found '
+                f'{_plural(files_listed + found, "comic file")}'
+            ),
+            current=_display_path(folder, root_folders) or folder
+        )
+
+    def list_scan_folder(folder: str) -> List[str]:
+        nonlocal files_listed
+        files = list_files(
+            folder, FileConstants.CONTENT_EXTENSIONS, on_folder=on_folder
+        )
+        files_listed += len(files)
+        return files
 
     # Get imported files
     imported_files = {
@@ -690,13 +758,79 @@ def propose_library_import(
     existing_volume_ids: List[int] = []
     managed_volume_folders: Set[str] = set()
     volumes_loaded = False
+    comicinfo_sources: Dict[str, int] = {}
+    files_checked = 0
+    already_imported = 0
+    in_series_folders = 0
+    hit_folder_limit = False
+
+    def read_fraction() -> Optional[float]:
+        # The scan stops at the folder limit, which can come long before the
+        # last file. Show whichever is further along.
+        if not total_files:
+            return None
+        if not limit:
+            return files_checked / total_files
+        return max(files_checked / total_files, len(folders) / limit)
+
+    def read_detail() -> str:
+        parts = [
+            f'{files_checked:,} of {total_files:,} checked',
+            f'{len(unimported_files):,} new'
+        ]
+        if already_imported:
+            parts.append(f'{already_imported:,} already imported')
+        if in_series_folders:
+            parts.append(
+                f'{in_series_folders:,} in managed series folders'
+            )
+        if comicinfo_metadata:
+            cached = comicinfo_sources.get('cache', 0)
+            parts.append(
+                f'{len(comicinfo_metadata):,} with ComicInfo.xml'
+                + (f' ({cached:,} from cache)' if cached else '')
+            )
+        return ', '.join(parts)
 
     try:
+        all_files = list(chain.from_iterable(
+            list_scan_folder(f)
+            for f in scan_folders
+        ))
+        total_files = len(all_files)
+        progress.complete(
+            'find',
+            detail=(
+                f'Found {_plural(total_files, "comic file")} in '
+                f'{_plural(folders_listed, "folder")}'
+            )
+        )
+        progress.begin(
+            'read',
+            total=total_files,
+            detail=f'0 of {total_files:,} checked',
+            eta_basis='fraction' if limit else 'count',
+            unit='files'
+        )
+
         for f in all_files:
+            files_checked += 1
+            if files_checked % 25 == 0 or files_checked == total_files:
+                progress.update(
+                    'read',
+                    done=files_checked,
+                    fraction=read_fraction(),
+                    detail=read_detail()
+                )
+
             if f in imported_files or _is_panels_path(f):
+                already_imported += 1
                 continue
 
             if not volumes_loaded:
+                progress.update(
+                    'read', current='Loading the series in your library'
+                )
                 existing_volume_ids = Library.get_volumes()
                 managed_volume_folders = {
                     abspath(volume.vd.folder)
@@ -709,12 +843,19 @@ def propose_library_import(
                 volumes_loaded = True
 
             if _is_managed_volume_file(f, managed_volume_folders):
+                in_series_folders += 1
                 continue
 
             d = abspath(dirname(f))
 
+            progress.update(
+                'read',
+                done=files_checked,
+                detail=read_detail(),
+                current=_display_path(f, root_folders)
+            )
             file_data = extract_filename_data(f, prefer_folder_year=True)
-            metadata = read_comicinfo(f)
+            metadata = read_comicinfo(f, comicinfo_sources)
             if metadata is not None:
                 file_data = comicinfo_to_filename_data(
                     metadata,
@@ -742,11 +883,26 @@ def propose_library_import(
             )
 
             if len(folders) > limit:
+                hit_folder_limit = True
                 break
 
             unimported_files[f] = file_data
+            progress.update('read', fraction=read_fraction())
     except NotADirectoryError:
         raise InvalidKeyValue('folder_filter', folder_filter)
+
+    read_summary = (
+        f'{_plural(len(unimported_files), "new file")} to review'
+    )
+    if comicinfo_metadata:
+        read_summary += (
+            f', {len(comicinfo_metadata):,} with ComicInfo.xml'
+        )
+    if hit_folder_limit:
+        read_summary += (
+            f'. Stopped at the scan limit of {_plural(limit, "folder")}'
+        )
+    progress.complete('read', detail=read_summary)
 
     # Sort by filename
     unimported_files = {
@@ -766,7 +922,25 @@ def propose_library_import(
     group_to_cv: Dict[int, Dict[str, Any]] = {}
     group_conflicts: Dict[int, Dict[str, str]] = {}
     groups_needing_cv: Dict[int, Dict[str, FilenameData]] = {}
-    for group_number, files in group_to_files.items():
+    total_groups = len(group_to_files)
+    progress.begin(
+        'existing',
+        total=total_groups,
+        unit='series groups',
+        detail=f'0 of {_plural(total_groups, "series group")} checked'
+    )
+    for group_index, (group_number, files) in enumerate(
+        group_to_files.items()
+    ):
+        progress.update(
+            'existing',
+            done=group_index,
+            detail=(
+                f'{group_index:,} of {_plural(total_groups, "series group")} '
+                f'checked, {len(group_to_cv):,} match a series you have'
+            ),
+            current=next(iter(files.values()))['series'] or None
+        )
         existing_match = _find_existing_volume_match(
             files,
             comicinfo_metadata,
@@ -804,8 +978,81 @@ def propose_library_import(
         else:
             groups_needing_cv[group_number] = files
 
+    if not total_groups:
+        existing_summary = 'Nothing new to check'
+    elif not group_to_cv:
+        existing_summary = (
+            f'None of the {_plural(total_groups, "series group")} match a '
+            'series you have'
+        )
+    else:
+        existing_summary = (
+            f'{len(group_to_cv):,} of {_plural(total_groups, "series group")} '
+            'match a series you have'
+        )
+    progress.complete('existing', detail=existing_summary)
+
     if groups_needing_cv:
         comicvine = ComicVine()
+        needing = _plural(len(groups_needing_cv), 'series group')
+        progress.begin(
+            'comicvine',
+            detail=f'{needing} need ComicVine. Checking ComicInfo.xml IDs first'
+        )
+
+        # The ComicVine step has up to three phases: resolving issue IDs,
+        # fetching exact volumes and searching by title. The first two only
+        # run for groups with ComicVine IDs in their ComicInfo.xml. Each phase
+        # that can run gets an equal part of the bar.
+        has_direct_ids = any(
+            filepath in comicinfo_metadata and (
+                comicinfo_metadata[filepath].get('comicvine_volume_id')
+                is not None
+                or comicinfo_metadata[filepath].get('comicvine_issue_id')
+                is not None
+            )
+            for files in groups_needing_cv.values()
+            for filepath in files
+        )
+        phases = (
+            ['issues', 'volumes', 'search']
+            if has_direct_ids else
+            ['search']
+        )
+        phase_offsets = {
+            phase: index / len(phases)
+            for index, phase in enumerate(phases)
+        }
+        phase_labels = {
+            'issues': 'Resolving issue IDs from ComicInfo.xml: batch',
+            'volumes': 'Fetching exact ComicVine volumes:',
+            'search': 'Searching ComicVine by title:'
+        }
+        phase_units = {
+            'issues': 'batches of issue IDs',
+            'volumes': 'volumes',
+            'search': 'titles'
+        }
+
+        def on_cv_progress(
+            phase: str,
+            done: int,
+            total: int,
+            current: Optional[str] = None,
+            current_label: Optional[str] = None
+        ) -> None:
+            if not total or phase not in phase_offsets:
+                return
+            progress.update(
+                'comicvine',
+                done=done,
+                total=total,
+                unit=phase_units[phase],
+                fraction=phase_offsets[phase] + (done / total) / len(phases),
+                detail=f'{phase_labels[phase]} {done:,} of {total:,}',
+                current=current,
+                current_label=current_label
+            )
 
         # Resolve exact IDs before doing any title search. ComicTagger commonly
         # stores a 4000-* issue URL in <Web>; the resolver maps those issue IDs
@@ -813,7 +1060,8 @@ def propose_library_import(
         direct_matches = run(match_comicinfo_ids(
             comicvine,
             groups_needing_cv,
-            comicinfo_metadata
+            comicinfo_metadata,
+            on_progress=on_cv_progress
         ))
         group_to_cv.update(direct_matches)
 
@@ -822,17 +1070,75 @@ def propose_library_import(
             for group_number, files in groups_needing_cv.items()
             if group_number not in direct_matches
         }
+        searches_needed = 0
         if groups_needing_search:
+            # Searches are by lowercased title; show the title as written.
+            display_titles = {
+                next(iter(files.values()))['series'].lower():
+                    next(iter(files.values()))['series']
+                for files in groups_needing_search.values()
+            }
+
+            def on_search(done: int, total: int, title: str) -> None:
+                nonlocal searches_needed
+                searches_needed = total
+                on_cv_progress(
+                    'search', done, total,
+                    display_titles.get(title, title) if title else None,
+                    'Last searched'
+                )
+
             cv_matches = run(comicvine.filenames_to_cvs(
                 groups_needing_search,
-                only_english=only_english
+                only_english=only_english,
+                on_search=on_search
             ))
             for group_number, match in cv_matches.items():
                 match['match_source'] = 'comicvine'
                 group_to_cv[group_number] = match
 
+        cv_summary = []
+        if direct_matches:
+            cv_summary.append(
+                f'{_plural(len(direct_matches), "series group")} matched '
+                'by ComicInfo.xml ID'
+            )
+        if searches_needed:
+            cv_summary.append(
+                f'{_plural(searches_needed, "title")} searched'
+            )
+        progress.complete(
+            'comicvine',
+            detail=', '.join(cv_summary) or None
+        )
+
+        cooldown = comicvine_cooldown_remaining()
+        if cooldown:
+            progress.notice(
+                'ComicVine\'s rate limit was reached during this scan, so '
+                'some series could not be looked up and show up as No match. '
+                f'Scan again {_cooldown_text(cooldown)} to look them up.'
+            )
+    else:
+        progress.skip(
+            'comicvine',
+            detail=(
+                'Not needed, everything matched locally'
+                if total_groups else
+                'Not needed'
+            )
+        )
+
+    progress.begin(
+        'preview',
+        detail=f'Planning folders for {_plural(total_groups, "series group")}'
+    )
     _add_match_previews(
         group_to_cv, group_to_files, comicinfo_metadata, root_folders
+    )
+    progress.complete(
+        'preview',
+        detail=f'{_plural(total_groups, "series group")} ready to review'
     )
 
     # Build result
@@ -887,6 +1193,27 @@ def _source_folder_is_shared(
 def import_library(
     matches: List[CVFileMapping],
     rename_files: bool = False,
+    summary: Union[List[Dict[str, Any]], None] = None,
+    progress_id: Union[str, None] = None
+) -> List[Dict[str, str]]:
+    """Add volume to library and import linked files. See `_import_library`
+    for the details. Progress is reported to `library_import_progress` under
+    `progress_id` while the import runs.
+    """
+    library_import_progress.start('import', IMPORT_STEPS, progress_id)
+    try:
+        conflicts = _import_library(matches, rename_files, summary)
+    except Exception as e:
+        library_import_progress.finish(error=type(e).__name__)
+        raise
+
+    library_import_progress.finish()
+    return conflicts
+
+
+def _import_library(
+    matches: List[CVFileMapping],
+    rename_files: bool = False,
     summary: Union[List[Dict[str, Any]], None] = None
 ) -> List[Dict[str, str]]:
     """Add volume to library and import linked files.
@@ -916,8 +1243,39 @@ def import_library(
         cvid_to_filepath.setdefault(m['id'], []).append(m['filepath'])
     LOGGER.debug(f'id_to_filepath: {cvid_to_filepath}')
 
+    progress = library_import_progress
+    total_volumes = len(cvid_to_filepath)
+    total_files = sum(len(files) for files in cvid_to_filepath.values())
+    files_done = 0
+    files_before = 0
+    progress.begin(
+        'volumes',
+        total=total_volumes,
+        unit='series',
+        detail=(
+            f'0 of {_plural(total_volumes, "series", "series")} done, '
+            f'{_plural(total_files, "file")} in total'
+        )
+    )
+
+    def report(index: int, name: str, action: str) -> None:
+        progress.update(
+            'volumes',
+            done=index,
+            detail=(
+                f'{index:,} of {_plural(total_volumes, "series", "series")} '
+                f'done, {files_done:,} of {_plural(total_files, "file")}'
+            ),
+            current=f'{name}: {action}'
+        )
+
     root_folders = RootFolders().get_all()
-    for cv_id, files in cvid_to_filepath.items():
+    for volume_index, (cv_id, files) in enumerate(cvid_to_filepath.items()):
+        files_done = files_before
+        files_before += len(files)
+        volume_name = f'ComicVine volume 4050-{cv_id}'
+        report(volume_index, volume_name, 'adding the series')
+
         # Find root folder that media is in
         for root_folder in root_folders:
             if folder_is_inside_folder(root_folder.folder, files[0]):
@@ -977,7 +1335,25 @@ def import_library(
 
         except CVRateLimitReached:
             # Hit rate limit so can't add any volumes anymore
+            progress.notice(
+                'ComicVine\'s rate limit was reached, so the import stopped '
+                f'after {_plural(volume_index, "series", "series")}. The rest '
+                'stay in the inbox. Try them again '
+                f'{_cooldown_text(comicvine_cooldown_remaining() or 60)}.'
+            )
             break
+
+        try:
+            # Only for the progress text, so it must never stop the import.
+            added = Library.get_volume(volume_id).vd
+            if getattr(added, 'title', None):
+                volume_name = (
+                    f'{added.title} ({added.year})'
+                    if getattr(added, 'year', None) else
+                    added.title
+                )
+        except Exception:
+            pass
 
         if shared_source_folder or source_is_root_folder:
             LOGGER.info(
@@ -1009,6 +1385,7 @@ def import_library(
             else:
                 file_changes = change_basefolder(files, lcf, vf)
 
+            report(volume_index, volume_name, 'moving files')
             safe_file_changes = {}
             for old, new in file_changes.items():
                 if old != new and exists(new):
@@ -1039,11 +1416,13 @@ def import_library(
 
             files = list(safe_file_changes.values())
 
+        report(volume_index, volume_name, 'linking files to issues')
         scan_files(volume_id, filepath_filter=files)
         _match_unmatched_comicinfo_files(volume_id, files)
 
         if rename_files:
             # Rename the filenames themselves
+            report(volume_index, volume_name, 'renaming files')
             mass_rename(volume_id, filepath_filter=files)
 
         if summary is not None:

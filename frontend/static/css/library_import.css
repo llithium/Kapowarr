@@ -1024,3 +1024,284 @@ button.li-result {
 		flex-basis: 100%;
 	}
 }
+
+/* Scan and import progress */
+#loading-window {
+	min-height: calc(100vh - 8rem);
+	padding: 2rem 1rem;
+}
+
+.li-progress-card {
+	width: min(44rem, 100%);
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	border: 1px solid var(--border-color);
+	border-radius: 10px;
+	padding: clamp(1.25rem, 4vw, 2rem);
+	background-color: var(--foreground-color);
+	box-shadow: 0 8px 24px var(--shadow-color);
+}
+
+.li-progress-heading {
+	display: flex;
+	align-items: center;
+	gap: 1rem;
+}
+
+.li-progress-heading-text {
+	min-width: 0;
+}
+
+.li-progress-spinner {
+	width: 2rem;
+	height: 2rem;
+	flex: 0 0 auto;
+	border: 3px solid var(--border-color);
+	border-top-color: var(--accent-color);
+	border-radius: 50%;
+	animation: li-progress-spin .9s linear infinite;
+}
+
+#loading-window .li-progress-title {
+	margin: 0;
+	font-size: 1.45rem;
+	font-weight: 600;
+	text-align: left;
+}
+
+.li-progress-step-line {
+	margin: .2rem 0 0;
+	color: var(--dimmed-text-color);
+}
+
+.li-progress-bar {
+	display: flex;
+	gap: 4px;
+	height: .5rem;
+}
+
+.li-progress-segment {
+	flex: 1 1 0;
+	position: relative;
+	overflow: hidden;
+	border-radius: 999px;
+	background-color: var(--progress-background-color);
+}
+
+.li-progress-fill {
+	position: absolute;
+	inset-block: 0;
+	left: 0;
+	width: 0;
+	border-radius: inherit;
+	background-color: var(--accent-color);
+	transition: width .5s ease;
+}
+
+.li-progress-segment.is-skipped .li-progress-fill {
+	opacity: .35;
+}
+
+.li-progress-segment.is-indeterminate .li-progress-fill {
+	width: 40%;
+	left: -40%;
+	transition: none;
+	animation: li-progress-slide 1.4s ease-in-out infinite;
+}
+
+.li-progress-status-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	gap: 1rem;
+	font-size: .92rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.li-progress-counts {
+	font-weight: 600;
+}
+
+.li-progress-elapsed {
+	display: flex;
+	gap: .75rem;
+	margin-left: auto;
+	color: var(--dimmed-text-color);
+	white-space: nowrap;
+}
+
+.li-progress-current {
+	display: flex;
+	align-items: baseline;
+	gap: .6rem;
+	margin: 0;
+	border-radius: 6px;
+	padding: .5rem .7rem;
+	background-color: var(--background-color);
+	font-size: .88rem;
+}
+
+.li-progress-current-label {
+	flex: 0 0 auto;
+	color: var(--dimmed-text-color);
+	font-size: .75rem;
+	font-weight: 600;
+	letter-spacing: .04em;
+	text-transform: uppercase;
+}
+
+.li-progress-current-value {
+	min-width: 0;
+	overflow: hidden;
+	font-family: var(--mono-font);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	/* Keep the file name, the end of the path, in view */
+	direction: rtl;
+	text-align: left;
+}
+
+.li-progress-steps {
+	display: grid;
+	gap: .7rem;
+	margin: 0;
+	border-top: 1px solid var(--border-color);
+	padding: 1rem 0 0;
+	list-style: none;
+}
+
+.li-progress-step {
+	display: flex;
+	align-items: flex-start;
+	gap: .7rem;
+	line-height: 1.35;
+}
+
+.li-progress-step-icon {
+	position: relative;
+	width: 1.05rem;
+	height: 1.05rem;
+	flex: 0 0 auto;
+	margin-top: .1rem;
+	border: 2px solid var(--border-color);
+	border-radius: 50%;
+}
+
+.li-progress-step.is-active .li-progress-step-icon {
+	border-color: var(--accent-color);
+	border-right-color: transparent;
+	animation: li-progress-spin 1s linear infinite;
+}
+
+.li-progress-step.is-done .li-progress-step-icon {
+	border-color: var(--success-color);
+	background-color: var(--success-color);
+}
+
+.li-progress-step.is-done .li-progress-step-icon::after {
+	content: '';
+	position: absolute;
+	left: .27rem;
+	top: .08rem;
+	width: .22rem;
+	height: .45rem;
+	border: solid var(--foreground-color);
+	border-width: 0 2px 2px 0;
+	transform: rotate(45deg);
+}
+
+.li-progress-step.is-skipped .li-progress-step-icon::after {
+	content: '';
+	position: absolute;
+	left: .18rem;
+	right: .18rem;
+	top: calc(50% - 1px);
+	height: 2px;
+	background-color: var(--dimmed-text-color);
+}
+
+.li-progress-step-body {
+	display: flex;
+	flex-direction: column;
+	gap: .15rem;
+	min-width: 0;
+}
+
+.li-progress-step.is-pending .li-progress-step-label,
+.li-progress-step.is-skipped .li-progress-step-label {
+	color: var(--dimmed-text-color);
+}
+
+.li-progress-step.is-active .li-progress-step-label {
+	font-weight: 600;
+}
+
+.li-progress-step-detail {
+	color: var(--dimmed-text-color);
+	font-size: .88rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.li-scan-notices {
+	flex: none;
+	display: grid;
+	gap: .5rem;
+	margin: 14px 24px 0;
+}
+
+.li-progress-notices p,
+.li-scan-notices p,
+.li-progress-note {
+	margin: 0;
+	border-radius: 6px;
+	padding: .6rem .75rem;
+	font-size: .88rem;
+	line-height: 1.4;
+}
+
+.li-progress-notices p,
+.li-scan-notices p {
+	border: 1px solid color-mix(in srgb, var(--warn-color) 35%, transparent);
+	background-color: color-mix(in srgb, var(--warn-color) 10%, transparent);
+	color: var(--text-color);
+}
+
+.li-progress-note {
+	background-color: var(--background-color);
+	color: var(--dimmed-text-color);
+}
+
+@keyframes li-progress-spin {
+	to { transform: rotate(360deg); }
+}
+
+@keyframes li-progress-slide {
+	0% { left: -40%; }
+	100% { left: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.li-progress-spinner,
+	.li-progress-step.is-active .li-progress-step-icon,
+	.li-progress-segment.is-indeterminate .li-progress-fill {
+		animation: none;
+	}
+
+	.li-progress-segment.is-indeterminate .li-progress-fill {
+		left: 0;
+		width: 100%;
+		opacity: .4;
+	}
+}
+
+@media (max-width: 36rem) {
+	.li-progress-status-row {
+		flex-direction: column;
+		gap: .35rem;
+	}
+
+	.li-progress-elapsed {
+		margin-left: 0;
+	}
+}

@@ -16,6 +16,7 @@ const LIEls = {
 	},
 	inbox: document.querySelector('#inbox'),
 	status: document.querySelector('#inbox-status'),
+	notices: document.querySelector('#scan-notices'),
 	buckets: document.querySelectorAll('.li-buckets button[data-bucket]'),
 	list: {
 		title: document.querySelector('#bucket-title'),
@@ -66,10 +67,30 @@ const LIEls = {
 
 const LIProgress = {
 	mode: 'scan',
+	id: null,
 	started_at: null,
 	timer: null,
-	observer: null
+	poll: null,
+	observer: null,
+	snapshot: null
 };
+
+// Shown until the server sends its first progress update, and as a fallback
+// if it never does. The server sends the same steps with live counts.
+const LI_PROGRESS_STEPS = {
+	scan: [
+		'Finding comic files',
+		'Reading filenames and ComicInfo.xml',
+		'Checking series already in your library',
+		'Looking up the rest on ComicVine',
+		'Building the review list'
+	],
+	import: ['Importing matched series']
+};
+
+// After this long on one file while reading, the file is probably being
+// downloaded from iCloud.
+const LI_SLOW_FILE_SECONDS = 8;
 
 function formatElapsedTime(milliseconds) {
 	const total_seconds = Math.max(0, Math.floor(milliseconds / 1000));
@@ -82,268 +103,201 @@ function formatElapsedTime(milliseconds) {
 		.join(':');
 };
 
-function libraryImportProgressContent(mode) {
-	if (mode === 'import-rename') {
-		return {
-			title: 'Importing and renaming comics',
-			summary: 'Kapowarr is adding the selected volumes, attaching files to issues, moving files into their managed folders, and applying your naming rules.',
-			activity: 'Import in progress',
-			steps: [
-				'Adding or reusing matched volumes',
-				'Attaching files to the matching issues',
-				'Moving files into managed volume folders',
-				'Renaming files with your media-management settings'
-			]
-		};
-	}
+function formatTimeLeft(seconds) {
+	if (seconds === null || seconds === undefined) return '';
+	if (seconds < 50) return 'less than a minute left';
+	const minutes = Math.round(seconds / 60);
+	if (minutes < 60) return `about ${minutes} min left`;
+	const hours = Math.floor(minutes / 60);
+	const rest = minutes % 60;
+	return `about ${hours} h${rest ? ` ${rest} min` : ''} left`;
+};
 
-	if (mode === 'import') {
-		return {
-			title: 'Importing selected comics',
-			summary: 'Kapowarr is adding the selected volumes and attaching the files to their matching issues without renaming your files.',
-			activity: 'Import in progress',
-			steps: [
-				'Adding or reusing matched volumes',
-				'Attaching files to the matching issues',
-				'Moving files only when an existing or shared folder requires it',
-				'Updating Kapowarr\'s file records'
-			]
-		};
-	}
+function libraryImportProgressTitle(mode) {
+	if (mode === 'import-rename') return 'Importing and renaming comics';
+	if (mode === 'import') return 'Importing selected comics';
+	return 'Preparing library import';
+};
 
+// A placeholder snapshot in the same shape as the server's, for before the
+// first update arrives.
+function placeholderProgress(mode) {
+	const labels = LI_PROGRESS_STEPS[mode === 'scan' ? 'scan' : 'import'];
 	return {
-		title: 'Preparing library import',
-		summary: 'Kapowarr is scanning your library and building the review list. The scan checks local files first and only uses ComicVine where it is needed.',
-		activity: 'Scan in progress',
-		steps: [
-			'Finding unimported comic files',
-			'Reading filenames and embedded ComicInfo.xml metadata',
-			'Checking volumes already in your Kapowarr library',
-			'Resolving ComicVine IDs or searching ComicVine for unmatched groups',
-			'Building the import preview'
-		]
+		state: 'waiting',
+		current: null,
+		current_for: null,
+		notices: [],
+		steps: labels.map((label, index) => ({
+			key: String(index),
+			label,
+			status: index ? 'pending' : 'active',
+			done: null,
+			total: null,
+			fraction: null,
+			detail: null,
+			eta: null
+		}))
 	};
 };
 
-function installLibraryImportProgressStyles() {
-	if (document.querySelector('#library-import-progress-styles'))
-		return;
+// What the header line, bar and counts should say for a snapshot. Kept free
+// of the DOM so it can be tested.
+function describeProgress(snapshot) {
+	const steps = snapshot.steps || [];
+	const index = steps.findIndex(s => s.status === 'active');
+	const active = index === -1 ? null : steps[index];
 
-	const style = document.createElement('style');
-	style.id = 'library-import-progress-styles';
-	style.textContent = `
-		#loading-window {
-			min-height: calc(100vh - 8rem);
-			padding: 2rem 1rem;
-		}
+	let counts = '';
+	if (active && active.total) {
+		counts = `${(active.done || 0).toLocaleString()} of ${active.total.toLocaleString()}${active.unit ? ` ${active.unit}` : ''}`;
+	}
 
-		.li-progress-card {
-			width: min(44rem, 100%);
-			display: flex;
-			flex-direction: column;
-			gap: 1.25rem;
-			border: 1px solid var(--border-color);
-			border-radius: 10px;
-			padding: clamp(1.25rem, 4vw, 2rem);
-			background-color: var(--foreground-color);
-			box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
-		}
+	const slow_file = Boolean(
+		active
+		&& snapshot.current
+		&& (active.label || '').startsWith('Reading')
+		&& (snapshot.current_for || 0) >= LI_SLOW_FILE_SECONDS
+	);
 
-		.li-progress-heading {
-			display: flex;
-			align-items: flex-start;
-			gap: 1rem;
-		}
-
-		.li-progress-spinner {
-			width: 2.25rem;
-			height: 2.25rem;
-			flex: 0 0 auto;
-			border: 3px solid var(--border-color);
-			border-top-color: var(--accent-color);
-			border-radius: 50%;
-			animation: li-progress-spin .9s linear infinite;
-		}
-
-		.li-progress-title {
-			margin: 0;
-			text-align: left !important;
-		}
-
-		.li-progress-summary {
-			margin: .4rem 0 0;
-			line-height: 1.45;
-			color: var(--text-color);
-			opacity: .85;
-		}
-
-		.li-progress-bar {
-			height: .55rem;
-			position: relative;
-			overflow: hidden;
-			border: 1px solid var(--border-color);
-			border-radius: 999px;
-			background-color: var(--background-color);
-		}
-
-		.li-progress-bar::after {
-			content: '';
-			position: absolute;
-			inset-block: 0;
-			left: -35%;
-			width: 35%;
-			border-radius: inherit;
-			background-color: var(--accent-color);
-			animation: li-progress-slide 1.45s ease-in-out infinite;
-		}
-
-		.li-progress-status-row {
-			display: flex;
-			justify-content: space-between;
-			align-items: center;
-			gap: 1rem;
-			font-size: .95rem;
-		}
-
-		.li-progress-activity {
-			font-weight: 600;
-		}
-
-		.li-progress-elapsed {
-			font-variant-numeric: tabular-nums;
-			opacity: .8;
-		}
-
-		.li-progress-details {
-			border-top: 1px solid var(--border-color);
-			padding-top: 1rem;
-		}
-
-		.li-progress-details h3 {
-			margin: 0 0 .75rem;
-			font-size: 1rem;
-			font-weight: 600;
-		}
-
-		.li-progress-steps {
-			list-style: none;
-			margin: 0;
-			padding: 0;
-			display: grid;
-			gap: .65rem;
-		}
-
-		.li-progress-steps li {
-			display: flex;
-			align-items: center;
-			gap: .7rem;
-			line-height: 1.35;
-		}
-
-		.li-progress-step-dot {
-			width: .65rem;
-			height: .65rem;
-			flex: 0 0 auto;
-			border: 2px solid var(--accent-color);
-			border-radius: 50%;
-			animation: li-progress-pulse 1.8s ease-in-out infinite;
-		}
-
-		.li-progress-steps li:nth-child(2) .li-progress-step-dot { animation-delay: .25s; }
-		.li-progress-steps li:nth-child(3) .li-progress-step-dot { animation-delay: .5s; }
-		.li-progress-steps li:nth-child(4) .li-progress-step-dot { animation-delay: .75s; }
-		.li-progress-steps li:nth-child(5) .li-progress-step-dot { animation-delay: 1s; }
-
-		.li-progress-note {
-			margin: 0;
-			border-top: 1px solid var(--border-color);
-			padding-top: 1rem;
-			font-size: .9rem;
-			line-height: 1.4;
-			opacity: .78;
-		}
-
-		@keyframes li-progress-spin {
-			to { transform: rotate(360deg); }
-		}
-
-		@keyframes li-progress-slide {
-			0% { left: -35%; }
-			55% { left: 100%; }
-			100% { left: 100%; }
-		}
-
-		@keyframes li-progress-pulse {
-			0%, 100% { opacity: .35; transform: scale(.85); }
-			50% { opacity: 1; transform: scale(1); }
-		}
-
-		@media (prefers-reduced-motion: reduce) {
-			.li-progress-spinner,
-			.li-progress-bar::after,
-			.li-progress-step-dot {
-				animation: none;
-			}
-		}
-
-		@media (max-width: 36rem) {
-			.li-progress-status-row {
-				align-items: flex-start;
-				flex-direction: column;
-				gap: .35rem;
-			}
-		}
-	`;
-	document.head.appendChild(style);
+	return {
+		step_line: active
+			? (steps.length > 1 ? `Step ${index + 1} of ${steps.length}: ${active.label}` : active.label)
+			: (snapshot.state === 'finished' ? 'Finishing up' : 'Starting'),
+		segments: steps.map(s => ({
+			status: s.status,
+			// null means the step is running but how far along can't be known
+			fraction: s.fraction
+		})),
+		counts,
+		eta: active ? formatTimeLeft(active.eta) : '',
+		slow_file
+	};
 };
 
 function renderLibraryImportProgress() {
-	installLibraryImportProgressStyles();
-	const content = libraryImportProgressContent(LIProgress.mode);
-	const steps = content.steps
-		.map(step => `
-			<li>
-				<span class="li-progress-step-dot" aria-hidden="true"></span>
-				<span>${step}</span>
-			</li>
-		`)
-		.join('');
-
 	LIEls.views.loading.innerHTML = `
-		<section class="li-progress-card" role="status" aria-live="polite">
+		<section class="li-progress-card">
 			<div class="li-progress-heading">
 				<div class="li-progress-spinner" aria-hidden="true"></div>
-				<div>
-					<h2 class="li-progress-title">${content.title}</h2>
-					<p class="li-progress-summary">${content.summary}</p>
+				<div class="li-progress-heading-text">
+					<h2 class="li-progress-title" id="li-progress-title"></h2>
+					<p class="li-progress-step-line" id="li-progress-step-line" role="status" aria-live="polite"></p>
 				</div>
 			</div>
-			<div class="li-progress-bar" aria-label="Operation in progress"></div>
+			<div class="li-progress-bar" id="li-progress-bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"></div>
 			<div class="li-progress-status-row">
-				<span class="li-progress-activity">${content.activity}</span>
-				<span class="li-progress-elapsed">Elapsed <span id="li-progress-time">00:00:00</span></span>
+				<span class="li-progress-counts" id="li-progress-counts"></span>
+				<span class="li-progress-elapsed">
+					<span id="li-progress-eta"></span>
+					<span>Elapsed <span id="li-progress-time">00:00:00</span></span>
+				</span>
 			</div>
-			<div class="li-progress-details">
-				<h3>What Kapowarr is doing</h3>
-				<ul class="li-progress-steps">${steps}</ul>
-			</div>
-			<p class="li-progress-note" id="li-progress-note">Large libraries can take a while. Unchanged ComicInfo metadata may be reused from the Library Import cache.</p>
+			<p class="li-progress-current hidden" id="li-progress-current">
+				<span class="li-progress-current-label">Now</span>
+				<span class="li-progress-current-value" id="li-progress-current-value"></span>
+			</p>
+			<ol class="li-progress-steps" id="li-progress-steps"></ol>
+			<div class="li-progress-notices hidden" id="li-progress-notices"></div>
+			<p class="li-progress-note hidden" id="li-progress-note"></p>
 		</section>
 	`;
+	applyLibraryImportProgress(placeholderProgress(LIProgress.mode));
+};
+
+function applyLibraryImportProgress(snapshot) {
+	const card = LIEls.views.loading;
+	const title = card.querySelector('#li-progress-title');
+	if (!title) return;
+	LIProgress.snapshot = snapshot;
+	const view = describeProgress(snapshot);
+
+	title.textContent = libraryImportProgressTitle(LIProgress.mode);
+	card.querySelector('#li-progress-step-line').textContent = view.step_line;
+	card.querySelector('#li-progress-counts').textContent = view.counts;
+	card.querySelector('#li-progress-eta').textContent = view.eta ? `${view.eta} in this step` : '';
+
+	// One segment per step, each filling on its own, so the bar never jumps
+	// back and never pretends to know how long ComicVine will take.
+	const bar = card.querySelector('#li-progress-bar');
+	bar.replaceChildren(...view.segments.map(segment => {
+		const el = document.createElement('span');
+		el.className = `li-progress-segment is-${segment.status}`;
+		const fill = document.createElement('span');
+		fill.className = 'li-progress-fill';
+		if (segment.status === 'active' && segment.fraction === null)
+			el.classList.add('is-indeterminate');
+		else
+			fill.style.width = `${Math.round((segment.fraction || 0) * 100)}%`;
+		el.appendChild(fill);
+		return el;
+	}));
+	const total = view.segments.reduce((t, s) => t + (s.fraction || 0), 0);
+	bar.setAttribute('aria-valuenow', String(Math.round(total / Math.max(1, view.segments.length) * 100)));
+
+	const current = card.querySelector('#li-progress-current');
+	current.classList.toggle('hidden', !snapshot.current);
+	card.querySelector('.li-progress-current-label').textContent = snapshot.current_label || 'Now';
+	const current_value = card.querySelector('#li-progress-current-value');
+	// The marks keep a left-to-right path in order inside the right-to-left
+	// box that puts the ellipsis at the start of long paths.
+	current_value.textContent = snapshot.current ? `\u200E${snapshot.current}\u200E` : '';
+	current_value.title = snapshot.current || '';
+
+	const list = card.querySelector('#li-progress-steps');
+	list.replaceChildren(...snapshot.steps.map(step => {
+		const li = document.createElement('li');
+		li.className = `li-progress-step is-${step.status}`;
+
+		const icon = document.createElement('span');
+		icon.className = 'li-progress-step-icon';
+		icon.setAttribute('aria-hidden', 'true');
+
+		const body = document.createElement('div');
+		body.className = 'li-progress-step-body';
+		const label = document.createElement('span');
+		label.className = 'li-progress-step-label';
+		label.textContent = step.label;
+		const state = document.createElement('span');
+		state.className = 'visually-hidden';
+		state.textContent = {
+			done: ' (done)', active: ' (in progress)', skipped: ' (skipped)', pending: ''
+		}[step.status] || '';
+		label.appendChild(state);
+		body.appendChild(label);
+		if (step.detail) {
+			const detail = document.createElement('span');
+			detail.className = 'li-progress-step-detail';
+			detail.textContent = step.detail;
+			body.appendChild(detail);
+		}
+
+		li.append(icon, body);
+		return li;
+	}));
+
+	const notices = card.querySelector('#li-progress-notices');
+	notices.replaceChildren(...(snapshot.notices || []).map(text => {
+		const p = document.createElement('p');
+		p.textContent = text;
+		return p;
+	}));
+	notices.classList.toggle('hidden', !(snapshot.notices || []).length);
+
+	const note = card.querySelector('#li-progress-note');
+	if (view.slow_file) {
+		note.textContent = `This file has been opening for ${Math.round(snapshot.current_for)} seconds. If it's in iCloud and not downloaded yet, macOS is downloading it now. Once its ComicInfo.xml is read it's cached, so later scans skip this wait.`;
+		note.classList.remove('hidden');
+	} else note.classList.add('hidden');
 };
 
 function updateLibraryImportElapsedTime() {
 	if (LIProgress.started_at === null)
 		return;
 
-	const elapsed = Date.now() - LIProgress.started_at;
 	const timer = document.querySelector('#li-progress-time');
 	if (timer)
-		timer.innerText = formatElapsedTime(elapsed);
-
-	const note = document.querySelector('#li-progress-note');
-	if (note && LIProgress.mode === 'scan' && elapsed >= 10000)
-		note.innerText = 'Still working. iCloud-only archives can take longer if macOS needs to make their contents available. Successfully cached ComicInfo metadata will not be reopened on later unchanged scans.';
+		timer.innerText = formatElapsedTime(Date.now() - LIProgress.started_at);
 };
 
 function stopLibraryImportProgressTimer() {
@@ -351,6 +305,26 @@ function stopLibraryImportProgressTimer() {
 		clearInterval(LIProgress.timer);
 		LIProgress.timer = null;
 	}
+	if (LIProgress.poll !== null) {
+		clearTimeout(LIProgress.poll);
+		LIProgress.poll = null;
+	}
+};
+
+function pollLibraryImportProgress() {
+	const id = LIProgress.id;
+	if (id === null || LIState.api_key === null) return;
+	fetchAPI('/libraryimport/progress', LIState.api_key, {progress_id: id})
+	.then(json => {
+		if (LIProgress.id !== id) return;
+		if (json.result.state !== 'waiting')
+			applyLibraryImportProgress(json.result);
+	})
+	.catch(() => {})
+	.finally(() => {
+		if (LIProgress.id === id && LIProgress.timer !== null)
+			LIProgress.poll = setTimeout(pollLibraryImportProgress, 700);
+	});
 };
 
 function startLibraryImportProgressTimer() {
@@ -359,13 +333,42 @@ function startLibraryImportProgressTimer() {
 		LIProgress.started_at = Date.now();
 	updateLibraryImportElapsedTime();
 	LIProgress.timer = setInterval(updateLibraryImportElapsedTime, 1000);
+	LIProgress.poll = setTimeout(pollLibraryImportProgress, 300);
 };
 
+// Notices such as a ComicVine rate limit are added at the end of a scan or
+// import, after the progress card is gone, so show them above the inbox.
+function showLibraryImportNotices(progress_id) {
+	LIEls.notices.replaceChildren();
+	hide([LIEls.notices]);
+	if (!progress_id || LIState.api_key === null) return;
+	fetchAPI('/libraryimport/progress', LIState.api_key, {progress_id})
+	.then(json => {
+		const notices = json.result.notices || [];
+		if (!notices.length) return;
+		LIEls.notices.replaceChildren(...notices.map(text => {
+			const p = document.createElement('p');
+			p.textContent = text;
+			return p;
+		}));
+		hide([], [LIEls.notices]);
+	})
+	.catch(() => {});
+};
+
+function newProgressId() {
+	return `li-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
+// Starts the progress view for a scan or import and returns the id to send
+// with its request, so the progress shown is for this request only.
 function setLibraryImportLoadingMode(mode) {
 	LIProgress.mode = mode;
+	LIProgress.id = newProgressId();
 	LIProgress.started_at = Date.now();
 	renderLibraryImportProgress();
 	startLibraryImportProgressTimer();
+	return LIProgress.id;
 };
 
 function setupLibraryImportProgressObserver() {
@@ -373,6 +376,7 @@ function setupLibraryImportProgressObserver() {
 		if (LIEls.views.loading.classList.contains('hidden')) {
 			stopLibraryImportProgressTimer();
 			LIProgress.started_at = null;
+			LIProgress.id = null;
 		} else if (LIProgress.timer === null) {
 			if (LIProgress.started_at === null)
 				LIProgress.started_at = Date.now();
@@ -1091,12 +1095,14 @@ function loadProposal(api_key) {
 	if (ffi.offsetParent !== null && (ffi.value || null) !== null)
 		params.folder_filter = encodeURIComponent(ffi.value);
 
-	setLibraryImportLoadingMode('scan');
-	hide([document.querySelector('#folder-filter-error'), LIEls.summary.box]);
+	const progress_id = setLibraryImportLoadingMode('scan');
+	params.progress_id = progress_id;
+	hide([document.querySelector('#folder-filter-error'), LIEls.summary.box, LIEls.notices]);
 	showView(LIEls.views.loading);
 
 	fetchAPI('/libraryimport', api_key, params)
 	.then(json => {
+		showLibraryImportNotices(progress_id);
 		buildGroups(json.result);
 		LIState.scan_summary = '';
 		LIState.selected = null;
@@ -1134,11 +1140,12 @@ function importLibrary(api_key) {
 	const rename = LIEls.footer.rename.checked;
 	const imported_paths = new Set(data.map(d => d.filepath));
 
-	setLibraryImportLoadingMode(rename ? 'import-rename' : 'import');
+	const progress_id = setLibraryImportLoadingMode(rename ? 'import-rename' : 'import');
 	showView(LIEls.views.loading);
-	sendAPI('POST', '/libraryimport', api_key, {rename_files: rename}, data)
+	sendAPI('POST', '/libraryimport', api_key, {rename_files: rename, progress_id}, data)
 	.then(response => response.json())
 	.then(json => {
+		showLibraryImportNotices(progress_id);
 		const conflicts = json.result.conflicts || [];
 		const imported = json.result.imported || [];
 		const conflict_paths = new Set(conflicts.map(c => c.filepath));

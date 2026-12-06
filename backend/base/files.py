@@ -15,7 +15,7 @@ from re import compile
 from shutil import chown, copyfile, copystat, copytree, move, rmtree
 from subprocess import DEVNULL, Popen, TimeoutExpired
 from threading import Thread
-from typing import Dict, Iterable, List, Sequence, Union
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Union
 from unicodedata import normalize
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -77,7 +77,8 @@ def list_folders(base_folder: str) -> List[str]:
 
 def list_files(
     folder: str,
-    ext: Union[Iterable[str], None] = None
+    ext: Union[Iterable[str], None] = None,
+    on_folder: Optional[Callable[[str, int], None]] = None
 ) -> List[str]:
     """List all files in a folder recursively with absolute paths. Hidden files
     and folders (names starting with `.`) are ignored.
@@ -87,6 +88,11 @@ def list_files(
 
         ext (Iterable[str], optional): File extensions to only include.
             Dot-prefix optional. Keep empty to allow all extensions.
+            Defaults to None.
+
+        on_folder (Callable[[str, int], None], optional): Called after each
+            folder is listed, with that folder and the number of files found
+            so far. Used to report progress on large libraries.
             Defaults to None.
 
     Returns:
@@ -111,6 +117,9 @@ def list_files(
                 )
             ):
                 files.append(f.path)
+
+        if on_folder is not None:
+            on_folder(to_do, len(files))
 
     return files
 

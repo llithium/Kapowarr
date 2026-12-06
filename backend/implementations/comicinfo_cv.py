@@ -2,7 +2,7 @@
 
 """Resolve direct ComicVine references embedded in ComicInfo.xml."""
 
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from backend.base.custom_exceptions import CVRateLimitReached
 from backend.base.definitions import Constants, FilenameData
@@ -15,9 +15,15 @@ from backend.implementations.library_import_cache import (
     store_cached_cv_volumes, store_issue_volume_ids)
 
 
+# Called with a phase ("issues" or "volumes"), the number of ComicVine
+# requests finished in that phase and the number it needs in total.
+ProgressCallback = Callable[[str, int, int], None]
+
+
 async def _fetch_issue_volume_ids(
     comicvine: ComicVine,
-    issue_ids: Set[int]
+    issue_ids: Set[int],
+    on_progress: Optional[ProgressCallback] = None
 ) -> Dict[int, int]:
     """Resolve ComicVine issue IDs to their parent volume IDs in batches.
 
@@ -35,9 +41,12 @@ async def _fetch_issue_volume_ids(
 
     fetched: Dict[int, int] = {}
     call_api = getattr(comicvine, '_ComicVine__call_api')
+    issue_batches = list(batched(sorted(missing_issue_ids), 100))
+    if on_progress is not None:
+        on_progress('issues', 0, len(issue_batches))
 
     async with AsyncSession() as session:
-        for issue_batch in batched(sorted(missing_issue_ids), 100):
+        for batch_index, issue_batch in enumerate(issue_batches):
             response = await call_api(
                 session,
                 '/issues',
@@ -57,6 +66,9 @@ async def _fetch_issue_volume_ids(
                     continue
 
                 fetched[issue_id] = volume_id
+
+            if on_progress is not None:
+                on_progress('issues', batch_index + 1, len(issue_batches))
 
     if fetched:
         store_issue_volume_ids(fetched)
@@ -133,7 +145,8 @@ def _pending_direct_match(
 async def match_comicinfo_ids(
     comicvine: ComicVine,
     file_groups: Dict[int, Dict[str, FilenameData]],
-    comicinfo_metadata: Dict[str, ComicInfoData]
+    comicinfo_metadata: Dict[str, ComicInfoData],
+    on_progress: Optional[ProgressCallback] = None
 ) -> Dict[int, Dict[str, Any]]:
     """Match import groups using direct ComicVine references from ComicInfo.
 
@@ -186,7 +199,8 @@ async def match_comicinfo_ids(
 
     issue_volume_ids = await _fetch_issue_volume_ids(
         comicvine,
-        issue_ids_to_resolve
+        issue_ids_to_resolve,
+        on_progress
     )
 
     resolved_groups: Dict[int, Tuple[int, str]] = {}
@@ -237,9 +251,14 @@ async def match_comicinfo_ids(
     ]
     rate_limited_volume_ids: Set[int] = set()
 
+    if on_progress is not None:
+        on_progress('volumes', 0, len(missing_volume_ids))
+
     if missing_volume_ids:
         fetched_volume_results: Dict[int, Any] = {}
         for index, volume_id in enumerate(missing_volume_ids):
+            if index and on_progress is not None:
+                on_progress('volumes', index, len(missing_volume_ids))
             try:
                 results = await comicvine.search_volumes(
                     f'4050-{volume_id}'
@@ -257,6 +276,11 @@ async def match_comicinfo_ids(
                 for result in results
                 if result['comicvine_id'] == volume_id
             ), None)
+
+        if on_progress is not None:
+            on_progress(
+                'volumes', len(fetched_volume_results), len(missing_volume_ids)
+            )
 
         fetched_volumes = [
             volume

@@ -29,6 +29,8 @@ from backend.features.download_queue import (DownloadHandler,
                                              get_download_history)
 from backend.features.library_import import (import_library,
                                              propose_library_import)
+from backend.features.library_import_progress import (clean_progress_id,
+                                                      library_import_progress)
 from backend.features.mass_edit import run_mass_editor_action
 from backend.features.search_full import manual_search
 from backend.features.tasks import (TaskHandler, delete_task_history,
@@ -906,6 +908,14 @@ def api_indexer(id: int):
 
 
 # region Library Import
+@api.route('/libraryimport/progress', methods=['GET'])
+@error_handler
+@auth
+def api_library_import_progress():
+    progress_id = clean_progress_id(request.values.get('progress_id'))
+    return return_api(library_import_progress.snapshot(progress_id))
+
+
 @api.route('/libraryimport', methods=['GET', 'POST'])
 @error_handler
 @auth
@@ -935,7 +945,8 @@ def api_library_import():
             folder_filter,
             limit,
             limit_parent_folder,
-            only_english
+            only_english,
+            progress_id=clean_progress_id(request.values.get('progress_id'))
         )
         return return_api(result)
 
@@ -953,7 +964,12 @@ def api_library_import():
             raise InvalidKeyValue
 
         imported: List[Dict[str, Any]] = []
-        conflicts = import_library(data, rename_files, summary=imported)
+        conflicts = import_library(
+            data,
+            rename_files,
+            summary=imported,
+            progress_id=clean_progress_id(request.values.get('progress_id'))
+        )
         return return_api(
             {'conflicts': conflicts, 'imported': imported},
             code=201
