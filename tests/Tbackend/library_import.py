@@ -263,8 +263,8 @@ class LibraryImportScanErrors(unittest.TestCase):
         ), patch(
             'backend.features.library_import.FilesDB.fetch', return_value=[]
         ), patch(
-            'backend.features.library_import.Library.get_volumes',
-            return_value=[843]
+            'backend.features.library_import.Library.get_all_volume_data',
+            return_value={843: volume.vd}
         ), patch(
             'backend.features.library_import.Library.get_volume',
             return_value=volume
@@ -354,8 +354,8 @@ class PublicLibraryImportFlow(unittest.TestCase):
             'backend.features.library_import.read_comicinfo',
             return_value=metadata
         ), patch(
-            'backend.features.library_import.Library.get_volumes',
-            return_value=[11]
+            'backend.features.library_import.Library.get_all_volume_data',
+            return_value={11: volume.vd}
         ), patch(
             'backend.features.library_import.Library.get_volume',
             return_value=volume
@@ -460,8 +460,8 @@ class PublicLibraryImportFlow(unittest.TestCase):
             'backend.features.library_import.read_comicinfo',
             return_value=None
         ), patch(
-            'backend.features.library_import.Library.get_volumes',
-            return_value=[]
+            'backend.features.library_import.Library.get_all_volume_data',
+            return_value={}
         ), patch(
             'backend.features.library_import.ComicVine', return_value=comicvine
         ), patch(

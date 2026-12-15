@@ -2,6 +2,7 @@
 
 from asyncio import run
 from datetime import datetime
+from hashlib import sha1
 from io import BytesIO
 from os import remove
 from os.path import basename, dirname, join, splitext
@@ -14,7 +15,8 @@ from backend.base.custom_exceptions import (EnqueuingDownloadFailure,
                                             InvalidDatabaseFile,
                                             InvalidKeyValue, KeyNotFound)
 from backend.base.definitions import (BlocklistReason, BlocklistReasonID,
-                                      CredentialData, CredentialSource,
+                                      Constants, CredentialData,
+                                      CredentialSource,
                                       DownloadService, DownloadType, FileMatch,
                                       IndexerClientField,
                                       InvalidDatabaseReason, KapowarrException,
@@ -1030,10 +1032,21 @@ def api_volumes():
         query = extract_key(request, 'query', False)
         sort = extract_key(request, 'sort', False)
         filter = extract_key(request, 'filter', False)
+        # The library page leaves descriptions out, as it doesn't show them.
+        include_description = (
+            request.values.get('include_description', 'true').lower()
+            not in ('false', '0', 'no')
+        )
         if query:
-            volumes = Library.search(query, sort, filter)
+            volumes = Library.search(
+                query, sort, filter,
+                include_description=include_description
+            )
         else:
-            volumes = Library.get_public_volumes(sort, filter)
+            volumes = Library.get_public_volumes(
+                sort, filter,
+                include_description=include_description
+            )
 
         return return_api(volumes)
 
@@ -1150,10 +1163,24 @@ def api_volume(id: int):
 @auth
 def api_volume_cover(id: int):
     cover = Library.get_volume(id).get_cover()
-    return send_file(
+    # Let the browser keep covers instead of fetching every one again on each
+    # library visit. Pages add ?v=<last metadata fetch>, which changes when
+    # the cover does, so those URLs can be kept for long.
+    response = send_file(
         cover,
-        mimetype='image/jpeg'
-    ), 200
+        mimetype='image/jpeg',
+        etag=sha1(cover.getbuffer()).hexdigest(),
+        max_age=(
+            Constants.COVER_CACHE_VERSIONED
+            if request.args.get('v') else
+            Constants.COVER_CACHE_UNVERSIONED
+        ),
+        conditional=True
+    )
+    # The URL holds the API key, so only the browser may keep it.
+    response.cache_control.public = False
+    response.cache_control.private = True
+    return response, response.status_code
 
 
 @api.route('/volumes/<int:id>/openfolder', methods=['POST'])

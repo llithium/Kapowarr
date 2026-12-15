@@ -122,7 +122,8 @@ def _is_managed_volume_file(
 def _find_existing_volume_match(
     files: Dict[str, FilenameData],
     comicinfo_metadata: Dict[str, ComicInfoData],
-    existing_volume_ids: List[int]
+    existing_volume_ids: List[int],
+    existing_volumes: Optional[Dict[int, VolumeData]] = None
 ) -> Union[Dict[str, Any], None]:
     """Find a high-confidence match in the existing Kapowarr library.
 
@@ -131,9 +132,18 @@ def _find_existing_volume_match(
     matching. Otherwise this is intentionally conservative: ambiguous runs
     with the same title remain for ComicVine/manual matching rather than being
     silently assigned.
+
+    `existing_volumes` holds the data of the volumes, loaded once for all
+    groups, so that each group doesn't read every volume from the database
+    again. Volumes missing from it are read from the database.
     """
     if not files:
         return None
+
+    def volume_data_of(volume_id: int) -> VolumeData:
+        if existing_volumes is not None and volume_id in existing_volumes:
+            return existing_volumes[volume_id]
+        return Library.get_volume(volume_id).vd
 
     first_file = next(iter(files.values()))
     series = first_file['series']
@@ -164,17 +174,20 @@ def _find_existing_volume_match(
 
         direct_volume_id = next(iter(direct_volume_ids), None)
         for volume_id in existing_volume_ids:
-            volume = Library.get_volume(volume_id)
-            volume_data = volume.vd
+            volume_data = volume_data_of(volume_id)
 
             if direct_volume_id is not None:
                 if volume_data.comicvine_id != direct_volume_id:
                     continue
-                issues = volume.get_issues(_skip_files=True)
+                issues = Library.get_volume(volume_id).get_issues(
+                    _skip_files=True
+                )
                 reason = 'ComicVine volume ID from ComicInfo.xml'
 
             else:
-                issues = volume.get_issues(_skip_files=True)
+                issues = Library.get_volume(volume_id).get_issues(
+                    _skip_files=True
+                )
                 volume_issue_ids = {
                     issue.comicvine_id
                     for issue in issues
@@ -204,8 +217,7 @@ def _find_existing_volume_match(
     }
 
     for volume_id in existing_volume_ids:
-        volume = Library.get_volume(volume_id)
-        volume_data = volume.vd
+        volume_data = volume_data_of(volume_id)
 
         reasons = []
         if match_title(series, volume_data.title):
@@ -233,7 +245,7 @@ def _find_existing_volume_match(
                 score -= 60
                 reasons.append('series year conflicts')
 
-        issues = volume.get_issues(_skip_files=True)
+        issues = Library.get_volume(volume_id).get_issues(_skip_files=True)
         calculated_numbers = {
             issue.calculated_issue_number
             for issue in issues
@@ -756,6 +768,7 @@ def _propose_library_import(
     metadata_sources: Dict[str, str] = {}
     comicinfo_metadata: Dict[str, ComicInfoData] = {}
     existing_volume_ids: List[int] = []
+    existing_volumes: Dict[int, VolumeData] = {}
     managed_volume_folders: Set[str] = set()
     volumes_loaded = False
     comicinfo_sources: Dict[str, int] = {}
@@ -831,14 +844,12 @@ def _propose_library_import(
                 progress.update(
                     'read', current='Loading the series in your library'
                 )
-                existing_volume_ids = Library.get_volumes()
+                existing_volumes = Library.get_all_volume_data()
+                existing_volume_ids = list(existing_volumes)
                 managed_volume_folders = {
-                    abspath(volume.vd.folder)
-                    for volume in (
-                        Library.get_volume(volume_id)
-                        for volume_id in existing_volume_ids
-                    )
-                    if volume.vd.folder
+                    abspath(volume_data.folder)
+                    for volume_data in existing_volumes.values()
+                    if volume_data.folder
                 }
                 volumes_loaded = True
 
@@ -944,7 +955,8 @@ def _propose_library_import(
         existing_match = _find_existing_volume_match(
             files,
             comicinfo_metadata,
-            existing_volume_ids
+            existing_volume_ids,
+            existing_volumes
         )
         if existing_match is not None:
             existing_volume_id = existing_match.get('already_added')

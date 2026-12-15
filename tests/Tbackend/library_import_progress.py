@@ -182,8 +182,8 @@ class ScanReportsProgress(unittest.TestCase):
         ), patch(
             'backend.features.library_import.FilesDB.fetch', return_value=[]
         ), patch(
-            'backend.features.library_import.Library.get_volumes',
-            return_value=[]
+            'backend.features.library_import.Library.get_all_volume_data',
+            return_value={}
         ), patch(
             'backend.features.library_import.read_comicinfo',
             side_effect=read_comicinfo

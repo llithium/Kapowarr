@@ -63,6 +63,13 @@ async function apiError(error) {
 	try { return await error.json(); } catch (_) { return {}; }
 };
 
+// The version changes whenever the cover does, so the browser can keep it.
+function coverUrl(volume_id, api_key, version=null) {
+	const params = {};
+	if (version) params.v = version;
+	return buildAPIUrl(`/volumes/${volume_id}/cover`, api_key, params);
+};
+
 function buildAPIUrl(endpoint, api_key, params={}) {
 	const query = new URLSearchParams({api_key: api_key ?? ''});
 	Object.entries(params).forEach(([key, value]) => query.set(key, value));

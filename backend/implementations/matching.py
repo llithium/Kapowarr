@@ -7,6 +7,7 @@ issues and volumes.
 
 from __future__ import annotations
 
+from functools import lru_cache
 from itertools import chain
 from math import floor
 from re import compile
@@ -26,6 +27,23 @@ clean_title_regex = compile(
 )
 
 
+@lru_cache(maxsize=8192)
+def _clean_title(title: str) -> str:
+    """Normalise a title for comparing. Cached, as the same titles (e.g. of the
+    volumes in the library) get compared many times in a row.
+
+    Args:
+        title (str): The title.
+
+    Returns:
+        str: The normalised title.
+    """
+    return clean_title_regex.sub(
+        '',
+        fully_normalise_string(title).lower()
+    ).replace(' ', '')
+
+
 def match_title(
     title1: str,
     title2: str,
@@ -43,15 +61,8 @@ def match_title(
     Returns:
         bool: Whether the titles match.
     """
-    clean_reference_title = clean_title_regex.sub(
-        '',
-        fully_normalise_string(title1).lower()
-    ).replace(' ', '')
-
-    clean_title = clean_title_regex.sub(
-        '',
-        fully_normalise_string(title2).lower()
-    ).replace(' ', '')
+    clean_reference_title = _clean_title(title1)
+    clean_title = _clean_title(title2)
 
     if allow_contains:
         return clean_title in clean_reference_title

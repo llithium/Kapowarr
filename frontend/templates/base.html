@@ -20,7 +20,8 @@
 	{% block css %}
 	{% endblock css %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css') }}">
-	<script src="https://cdn.socket.io/4.7.5/socket.io.min.js" integrity="sha384-2huaZvOR9iDzHqslqwpR87isEmrfxqyWOF7hr7BY6KG0+hVKLoEXMPUJw3ynWuhO" crossorigin="anonymous"></script>
+	<!-- Socket.IO client 4.7.5 (MIT), served locally so pages don't wait on a CDN -->
+	<script src="{{ url_for('static', filename='js/vendor/socket.io.min.js') }}" defer></script>
 	<script src="{{ url_for('static', filename='js/storage.js') }}"></script>
 	<script src="{{ url_for('static', filename='js/auth.js') }}"></script>
 	<script src="{{ url_for('static', filename='js/general.js') }}" defer></script>
