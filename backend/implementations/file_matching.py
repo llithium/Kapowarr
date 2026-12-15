@@ -381,7 +381,13 @@ def get_file_matching(volume_id: int) -> List[FileMatch]:
         (volume_id,)
     ).fetchone()[0]
 
-    folder_files = list_files(volume_folder, FileConstants.SCANNABLE_EXTENSIONS)
+    # A missing volume folder (moved, deleted or not synced yet) just has no
+    # files, instead of failing the whole request.
+    folder_files = (
+        list_files(volume_folder, FileConstants.SCANNABLE_EXTENSIONS)
+        if volume_folder and isdir(volume_folder) else
+        []
+    )
     folder_files.sort()
     current_matches: Dict[str, FileMatch] = {
         filepath: {

@@ -57,6 +57,15 @@ class Constants:
     API_PREFIX = "/api"
     "The URL prefix that all API endpoints bind to"
 
+    COVER_CACHE_VERSIONED = 2_592_000 # seconds (30 days)
+    """
+    How long the browser may keep a cover requested with a version parameter,
+    which changes whenever the cover does
+    """
+
+    COVER_CACHE_UNVERSIONED = 3600 # seconds
+    "How long the browser may keep a cover requested without a version"
+
     DB_FOLDER = ("db",)
     "Subfolder of application folder to put database in"
 
@@ -444,7 +453,7 @@ class LibrarySorting(BaseEnum):
               "title, year, volume_number")
     MISSING = ("issues_downloaded >= issue_count, "
                "title, year, volume_number")
-    RECENTLY_RELEASED = ("(SELECT MAX(date) FROM vol_issues) DESC, "
+    RECENTLY_RELEASED = ("last_issue_date DESC, "
                          "title, year, volume_number")
 
 

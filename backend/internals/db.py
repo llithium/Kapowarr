@@ -146,7 +146,13 @@ class DBConnection(Connection, metaclass=DBConnectionManager):
             timeout=timeout,
             detect_types=PARSE_DECLTYPES
         )
-        super().cursor().execute("PRAGMA foreign_keys = ON;")
+        cursor = super().cursor()
+        cursor.execute("PRAGMA foreign_keys = ON;")
+        # With WAL, NORMAL only syncs at checkpoints instead of on every commit.
+        # The database stays consistent; a power cut can at most lose the last
+        # few commits. Commits happen often (e.g. per file while importing).
+        cursor.execute("PRAGMA synchronous = NORMAL;")
+        cursor.close()
         return
 
     def cursor( # type: ignore
@@ -398,6 +404,8 @@ CREATE TABLE IF NOT EXISTS volumes(
 
     FOREIGN KEY (root_folder) REFERENCES root_folders(id)
 );
+CREATE INDEX IF NOT EXISTS volumes_comicvine_id_index
+    ON volumes(comicvine_id);
 CREATE TABLE IF NOT EXISTS volumes_covers(
     volume_id INTEGER UNIQUE NOT NULL,
     cover BLOB,
@@ -455,6 +463,8 @@ CREATE TABLE IF NOT EXISTS volume_files(
     FOREIGN KEY (file_id) REFERENCES files(id)
         ON DELETE CASCADE
 );
+CREATE INDEX IF NOT EXISTS volume_files_volume_id_index
+    ON volume_files(volume_id);
 CREATE TABLE IF NOT EXISTS indexer_clients(
     id INTEGER PRIMARY KEY,
     enabled BOOL NOT NULL DEFAULT 1,

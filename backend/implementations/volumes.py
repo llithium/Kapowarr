@@ -234,6 +234,19 @@ class Issue:
 
 
 # region Volume
+# The columns of `VolumeData`
+_VOLUME_DATA_COLUMNS = """
+    id, comicvine_id,
+    title, alt_title,
+    year, publisher, volume_number,
+    description, site_url,
+    monitored, monitor_new_issues,
+    root_folder, folder, custom_folder,
+    special_version, special_version_locked,
+    last_cv_fetch
+"""
+
+
 class Volume:
     def __init__(self, volume_id: int, check_existence: bool = False) -> None:
         """Create an instance.
@@ -269,16 +282,8 @@ class Volume:
             VolumeData: The data.
         """
         data = get_db().execute(
-            """
-            SELECT
-                id, comicvine_id,
-                title, alt_title,
-                year, publisher, volume_number,
-                description, site_url,
-                monitored, monitor_new_issues,
-                root_folder, folder, custom_folder,
-                special_version, special_version_locked,
-                last_cv_fetch
+            f"""
+            SELECT {_VOLUME_DATA_COLUMNS}
             FROM volumes
             WHERE id = ?
             LIMIT 1;
@@ -305,6 +310,7 @@ class Volume:
                 description, site_url,
                 monitored, monitor_new_issues,
                 v.folder, root_folder,
+                last_cv_fetch,
                 rf.folder AS root_folder_path,
                 (
                     SELECT COUNT(*)
@@ -882,6 +888,7 @@ class Library:
         sort: LibrarySorting = LibrarySorting.TITLE,
         filter: Union[LibraryFilter, int, None] = None,
         *,
+        include_description: bool = True,
         _volume_ids: Union[List[int], None] = None
     ) -> List[Dict[str, Any]]:
         """Get all the volumes in the library.
@@ -893,6 +900,11 @@ class Library:
             filter (Union[LibraryFilter, None], optional): Apply a filter to
                 the list if not `None`.
                 Defaults to None.
+
+            include_description (bool, optional): Include the description of
+                each volume. The library page doesn't show them, and they make
+                up most of the response.
+                Defaults to True.
 
             _volume_ids (Union[List[int], None], optional): Restrict aggregation
                 to these IDs after title matching. None includes all volumes.
@@ -914,44 +926,76 @@ class Library:
             id_filter = "id IN (" + ",".join(str(int(i)) for i in _volume_ids) + ")"
             sql_filter += (" AND " if sql_filter else "WHERE ") + id_filter
 
+        # Every count is computed once for all volumes with GROUP BY, instead of
+        # with correlated subqueries that run again for each volume.
         volumes = get_db().execute(f"""
             WITH
-                vol_issues AS (
-                    SELECT id, monitored, date
+                issue_counts AS (
+                    SELECT
+                        volume_id,
+                        COUNT(id) AS issue_count,
+                        COUNT(CASE WHEN monitored = 1 THEN 1 END)
+                            AS issue_count_monitored,
+                        MAX(date) AS last_issue_date
                     FROM issues
-                    WHERE volume_id = volumes.id
+                    GROUP BY volume_id
                 ),
-                issues_to_files AS (
-                    SELECT issue_id, monitored, f.id, size
-                    FROM issues i
-                    INNER JOIN issues_files if
-                    INNER JOIN files f
+                downloaded_counts AS (
+                    SELECT
+                        i.volume_id,
+                        COUNT(DISTINCT if.issue_id) AS issues_downloaded,
+                        COUNT(DISTINCT CASE WHEN i.monitored = 1
+                            THEN if.issue_id END)
+                            AS issues_downloaded_monitored
+                    FROM issues_files if
+                    INNER JOIN issues i
                     ON i.id = if.issue_id
-                        AND if.file_id = f.id
-                    WHERE volume_id = volumes.id
+                    GROUP BY i.volume_id
+                ),
+                file_sizes AS (
+                    SELECT volume_id, SUM(size) AS total_size
+                    FROM (
+                        SELECT DISTINCT i.volume_id, f.id, f.size
+                        FROM issues_files if
+                        INNER JOIN issues i
+                        ON i.id = if.issue_id
+                        INNER JOIN files f
+                        ON f.id = if.file_id
+                    )
+                    GROUP BY volume_id
                 )
             SELECT
                 id, comicvine_id,
                 title, year, publisher,
-                volume_number, description,
+                volume_number, {'description,' if include_description else ''}
                 monitored, monitor_new_issues,
-                folder,
-                (
-                    SELECT COUNT(id) FROM vol_issues
-                ) AS issue_count,
-                (
-                    SELECT COUNT(id) FROM vol_issues WHERE monitored = 1
-                ) AS issue_count_monitored,
-                (
-                    SELECT COUNT(DISTINCT issue_id) FROM issues_to_files
-                ) AS issues_downloaded,
-                (
-                    SELECT COUNT(DISTINCT issue_id) FROM issues_to_files WHERE monitored = 1
-                ) AS issues_downloaded_monitored,
-                (
-                    SELECT SUM(size) FROM (SELECT DISTINCT id, size FROM issues_to_files)
-                ) AS total_size
-            FROM volumes
+                folder, last_cv_fetch,
+                issue_count, issue_count_monitored,
+                issues_downloaded, issues_downloaded_monitored,
+                total_size
+            FROM (
+                SELECT
+                    v.id, v.comicvine_id,
+                    v.title, v.year, v.publisher,
+                    v.volume_number, {'v.description,' if include_description else ''}
+                    v.monitored, v.monitor_new_issues,
+                    v.folder, v.last_cv_fetch,
+                    IFNULL(ic.issue_count, 0) AS issue_count,
+                    IFNULL(ic.issue_count_monitored, 0)
+                        AS issue_count_monitored,
+                    IFNULL(dc.issues_downloaded, 0) AS issues_downloaded,
+                    IFNULL(dc.issues_downloaded_monitored, 0)
+                        AS issues_downloaded_monitored,
+                    fs.total_size,
+                    ic.last_issue_date
+                FROM volumes v
+                LEFT JOIN issue_counts ic
+                ON ic.volume_id = v.id
+                LEFT JOIN downloaded_counts dc
+                ON dc.volume_id = v.id
+                LEFT JOIN file_sizes fs
+                ON fs.volume_id = v.id
+            )
             {sql_filter}
             ORDER BY {sort.value};
             """
@@ -964,7 +1008,9 @@ class Library:
         cls,
         query: str,
         sort: LibrarySorting = LibrarySorting.TITLE,
-        filter: Union[LibraryFilter, None] = None
+        filter: Union[LibraryFilter, None] = None,
+        *,
+        include_description: bool = True
     ) -> List[Dict[str, Any]]:
         """Search in the library with a query.
 
@@ -978,6 +1024,10 @@ class Library:
                 the list if not `None`.
                 Defaults to None.
 
+            include_description (bool, optional): Include the description of
+                each volume.
+                Defaults to True.
+
         Returns:
             List[Dict[str, Any]]: The resulting list of matching volumes
                 in the library.
@@ -985,7 +1035,9 @@ class Library:
         if query.startswith(('4050-', 'cv:')):
             try:
                 cv_id = to_number_cv_id((query,))[0]
-                volumes = cls.get_public_volumes(sort, cv_id)
+                volumes = cls.get_public_volumes(
+                    sort, cv_id, include_description=include_description
+                )
 
             except ValueError:
                 volumes = []
@@ -996,7 +1048,11 @@ class Library:
                 for volume_id, title in get_db().execute("SELECT id, title FROM volumes;")
                 if match_title(title, query, allow_contains=True)
             ]
-            volumes = cls.get_public_volumes(sort, filter, _volume_ids=matching_ids)
+            volumes = cls.get_public_volumes(
+                sort, filter,
+                include_description=include_description,
+                _volume_ids=matching_ids
+            )
 
         return volumes
 
@@ -1035,6 +1091,21 @@ class Library:
         return first_of_subarrays(get_db().execute(
             "SELECT id FROM volumes;"
         ))
+
+    @classmethod
+    def get_all_volume_data(cls) -> Dict[int, VolumeData]:
+        """Get the data of every volume in the library, in one query.
+
+        Returns:
+            Dict[int, VolumeData]: The volume ID mapped to its data.
+        """
+        result: Dict[int, VolumeData] = {}
+        for data in get_db().execute(
+            f"SELECT {_VOLUME_DATA_COLUMNS} FROM volumes;"
+        ).fetchalldict():
+            data["special_version"] = SpecialVersion(data["special_version"])
+            result[data["id"]] = VolumeData(**data)
+        return result
 
     @classmethod
     def get_volume(cls, volume_id: int) -> Volume:

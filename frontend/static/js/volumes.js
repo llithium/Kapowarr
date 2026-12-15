@@ -348,7 +348,7 @@ function renderLibraryView(api_key) {
 			const href = `${url_base}/volumes/${volume.id}`;
 			if (view === 'list') {
 				entry.href = href;
-				entry.querySelector('.list-img').src = `${url_base}/api/volumes/${volume.id}/cover?api_key=${api_key}`;
+				entry.querySelector('.list-img').src = coverUrl(volume.id, api_key, volume.last_cv_fetch);
 				const title = entry.querySelector('.list-title');
 				title.innerText = title.title = volume.title;
 				entry.querySelector('.list-volume').innerText = `${volume.year ? volume.year + ', ' : ''}Volume ${volume.volume_number}`;
@@ -390,7 +390,8 @@ function fetchLibrary(api_key, quiet=false) {
 
 	const params = {
 		sort: library_els.view_options.sort.value,
-		filter: library_els.view_options.filter.value
+		filter: library_els.view_options.filter.value,
+		include_description: false
 	};
 	const query = library_els.search.input.value;
 	if (query !== '')
@@ -667,14 +668,14 @@ function renderInspector() {
 	insp.open.classList.toggle('hidden', !single);
 	insp.cv.classList.add('hidden');
 	if (single) {
-		insp.cover.src = `${url_base}/api/volumes/${first.id}/cover?api_key=${currentApiKey}`;
+		insp.cover.src = coverUrl(first.id, currentApiKey, first.last_cv_fetch);
 		insp.open.href = `${url_base}/volumes/${first.id}`;
 	} else {
 		insp.stack.innerHTML = '';
 		for (const v of volumes.slice(0, 3)) {
 			const img = document.createElement('img');
 			img.alt = '';
-			img.src = `${url_base}/api/volumes/${v.id}/cover?api_key=${currentApiKey}`;
+			img.src = coverUrl(v.id, currentApiKey, v.last_cv_fetch);
 			insp.stack.appendChild(img);
 		}
 	}

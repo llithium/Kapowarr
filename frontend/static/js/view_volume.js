@@ -215,7 +215,7 @@ function setVolumeMonitor(monitored) {
 };
 
 function fillHeader(data, api_key) {
-	ViewEls.vol_data.cover.src = `${url_base}/api/volumes/${data.id}/cover?api_key=${api_key}`;
+	ViewEls.vol_data.cover.src = coverUrl(data.id, api_key, data.last_cv_fetch);
 	ViewEls.vol_data.cover.alt = `${data.title} cover`;
 	ViewEls.vol_data.title.textContent = data.title;
 	document.title = `${data.title} - Kapowarr`;
