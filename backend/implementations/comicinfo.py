@@ -259,12 +259,12 @@ def read_comicinfo(
 
     Successful parses are checkpointed in Kapowarr's database using the file's
     size and modification time. Library Import can therefore resume a long
-    iCloud-backed scan without reopening unchanged archives that were already
+    cloud-backed scan without reopening unchanged archives that were already
     inspected on an earlier run.
 
     The reader remains intentionally non-destructive. Missing, malformed or
     unsupported metadata returns ``None`` so callers can fall back to filename
-    parsing. Only positive parses are cached, so a transient iCloud/open error
+    parsing. Only positive parses are cached, so a transient cloud/open error
     can never become a persistent negative cache entry.
 
     Args:
