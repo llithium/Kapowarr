@@ -89,7 +89,7 @@ const LI_PROGRESS_STEPS = {
 };
 
 // After this long on one file while reading, the file is probably being
-// downloaded from iCloud.
+// downloaded from cloud storage.
 const LI_SLOW_FILE_SECONDS = 8;
 
 function formatElapsedTime(milliseconds) {
@@ -286,7 +286,7 @@ function applyLibraryImportProgress(snapshot) {
 
 	const note = card.querySelector('#li-progress-note');
 	if (view.slow_file) {
-		note.textContent = `This file has been opening for ${Math.round(snapshot.current_for)} seconds. If it's in iCloud and not downloaded yet, macOS is downloading it now. Once its ComicInfo.xml is read it's cached, so later scans skip this wait.`;
+		note.textContent = `This file has been opening for ${Math.round(snapshot.current_for)} seconds. If it's in the cloud and not downloaded yet, it's downloading now. Once its ComicInfo.xml is read it's cached, so later scans skip this wait.`;
 		note.classList.remove('hidden');
 	} else note.classList.add('hidden');
 };

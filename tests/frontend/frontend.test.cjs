@@ -489,7 +489,7 @@ function libraryImportProgressContext() {
 	return code => vm.runInContext(code, ctx);
 }
 
-test('import progress names the step, counts and a slow iCloud file', () => {
+test('import progress names the step, counts and a slow cloud file', () => {
 	const run = libraryImportProgressContext();
 	const snapshot = {
 		state: 'running',

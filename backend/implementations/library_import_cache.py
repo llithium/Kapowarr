@@ -4,7 +4,7 @@
 
 The cache is intentionally best-effort. Library Import must continue to work if
 there is no Flask application context, no configured database, or the cache
-cannot be read. Checkpoints use a separate SQLite sidecar so a long iCloud-backed
+cannot be read. Checkpoints use a separate SQLite sidecar so a long cloud-backed
 scan can be interrupted and resumed without reopening already-inspected comic
 archives on the next run.
 """
@@ -138,7 +138,7 @@ def get_cached_comicinfo(
 ) -> Optional['ComicInfoData']:
     """Return cached positive ComicInfo metadata for an unchanged file.
 
-    Only successful ComicInfo parses are cached. A transient iCloud/open error
+    Only successful ComicInfo parses are cached. A transient cloud/open error
     therefore cannot poison the cache with a permanent "no metadata" result.
     """
     signature = _file_signature(filepath)
@@ -186,7 +186,7 @@ def store_cached_comicinfo(
 ) -> None:
     """Persist one successfully parsed archive immediately.
 
-    Committing each positive parse is deliberate: if an iCloud scan is stopped
+    Committing each positive parse is deliberate: if a cloud scan is stopped
     after hundreds of files, those files remain checkpointed for the next run.
     """
     if not metadata:
