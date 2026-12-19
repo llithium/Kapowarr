@@ -206,7 +206,7 @@ function loadTorrentList(api_key) {
 
 	torrentClientOptions(api_key)
 	.then(options => {
-		Object.keys(options).sort().forEach(c => {
+		Object.keys(options).sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base"})).forEach(c => {
 			const entry = document.createElement('button');
 			entry.type = 'button';
 			entry.innerText = c;
