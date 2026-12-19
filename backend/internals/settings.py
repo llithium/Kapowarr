@@ -6,6 +6,7 @@ from logging import INFO
 from os import urandom
 from os.path import abspath, dirname, isdir, join, sep
 from secrets import token_bytes
+from time import time
 from typing import (TYPE_CHECKING, Any, Callable, Dict,
                     Mapping, Optional, get_type_hints)
 
@@ -178,6 +179,9 @@ class SettingsValues(PublicSettingsValues):
     """All settings including privates"""
     database_version: int = DatabaseMigrationHandler.latest_db_version()
     auth_salt: bytes = token_bytes()
+
+    last_rss_sync: int = round(time()) - 86400
+    "When the last RSS sync ran, so the next one only looks at newer posts"
 
     backup_host: str = '0.0.0.0'
     backup_port: int = 5656

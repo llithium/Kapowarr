@@ -959,6 +959,7 @@ function linkEntry(result, api_key) {
 	const entry = document.createElement('li');
 	entry.className = 'sp-link-entry';
 	entry.classList.toggle('no-match', !result.match);
+	entry.dataset.link = result.link;
 
 	const title = document.createElement('a');
 	title.className = 'sp-link-title';
@@ -992,6 +993,7 @@ function linkEntry(result, api_key) {
 		const download = document.createElement('button');
 		download.type = 'button';
 		download.className = result.match ? 'primary-action' : 'secondary-action';
+		download.classList.add('sp-link-download');
 		download.textContent = result.match ? 'Download' : 'Download anyway';
 		download.title = result.match
 			? 'Queue the files on this page that match this series'
@@ -1019,7 +1021,126 @@ function linkEntry(result, api_key) {
 	}
 
 	entry.append(actions, status);
+	if (linkDownloads.has(result.link)) showLinkDownload(entry, linkDownloads.get(result.link));
 	return entry;
+}
+
+// Downloads started from the Links tab, by page link, so each card can show
+// how its download is going until it's done.
+const linkDownloads = new Map();
+const RETRY_GRACE_MS = 30 * 1000;
+
+function showLinkDownload(entry, state) {
+	setStatus(entry.querySelector('.sp-status'), state.text, state.error);
+	entry.classList.toggle('downloaded', state.phase === 'done');
+	entry.querySelectorAll('.sp-link-actions button:not(.sp-link-block)').forEach(button => {
+		button.disabled = state.phase !== 'failed';
+		if (button.classList.contains('sp-link-download')) button.textContent =
+			state.phase === 'done' ? 'Downloaded'
+			: state.phase === 'failed' ? 'Try again'
+			: 'Downloading';
+	});
+}
+
+function updateLinkDownload(link, changes) {
+	const state = Object.assign(linkDownloads.get(link), changes);
+	document.querySelectorAll('#links-list .sp-link-entry').forEach(entry => {
+		if (entry.dataset.link === link) showLinkDownload(entry, state);
+	});
+}
+
+function linkDownloadById(id) {
+	for (const [link, state] of linkDownloads)
+		if (state.ids.has(id)) return [link, state];
+	return [null, null];
+}
+
+function downloadProgressText(data) {
+	switch (data.status) {
+		case 'queued': return 'Waiting in the queue…';
+		case 'paused': return 'Paused in the queue.';
+		case 'downloading':
+			if (!data.progress) return 'Downloading…';
+			return data.size > 0
+				? `Downloading… ${Math.floor(data.progress)}% of ${convertSize(data.size, 1)}`
+				: `Downloading… ${convertSize(data.progress, 1)}`;
+		case 'seeding': return 'Seeding…';
+		case 'importing': return 'Download finished. Moving the files…';
+		case 'failed': return 'That mirror failed. Trying another one…';
+		case 'canceled': return 'Download canceled.';
+		default: return null;
+	}
+}
+
+function trackLinkDownloads(link, downloads) {
+	const state = linkDownloads.get(link) || {ids: new Set(), lastStatus: 'queued'};
+	clearTimeout(state.timer);
+	downloads.forEach(d => state.ids.add(d.id));
+	linkDownloads.set(link, state);
+	updateLinkDownload(link, {phase: 'active', error: false, text: downloadProgressText({status: 'queued'})});
+}
+
+// Other downloads of this series (automatic ones, or ones from the queue page)
+// also change the issue list when they finish.
+const seriesDownloads = new Set();
+let seriesReload = null;
+function reloadSeriesSoon(api_key) {
+	clearTimeout(seriesReload);
+	seriesReload = setTimeout(() => loadSeries(api_key), 1000);
+}
+
+function watchLinkDownloads(api_key) {
+	socket_ready.then(socket => {
+		// A failed download is queued again from another mirror on the same page.
+		socket.on('queue_added', data => {
+			if (data.volume_id !== volume_id) return;
+			seriesDownloads.add(data.id);
+			const state = linkDownloads.get(data.web_link);
+			if (!state || state.phase === 'done' || state.ids.has(data.id)) return;
+			clearTimeout(state.timer);
+			state.ids.add(data.id);
+			state.lastStatus = data.status;
+			updateLinkDownload(data.web_link, {phase: 'active', error: false,
+				text: downloadProgressText(data) || 'Waiting in the queue…'});
+		});
+
+		socket.on('queue_status', data => {
+			const [link, state] = linkDownloadById(data.id);
+			if (!link) return;
+			state.lastStatus = data.status;
+			const text = downloadProgressText(data);
+			if (text) updateLinkDownload(link, {text, error: false});
+		});
+
+		socket.on('queue_ended', data => {
+			const [link, state] = linkDownloadById(data.id);
+			if (seriesDownloads.delete(data.id) && !link) reloadSeriesSoon(api_key);
+			if (!link) return;
+			state.ids.delete(data.id);
+			const failed = ['failed', 'canceled', 'shutting down'].includes(state.lastStatus);
+			if (!failed) state.succeeded = true;
+			if (state.ids.size) return;
+
+			if (state.succeeded) {
+				state.succeeded = false;
+				const toTagBefore = new Set(seriesData?.awaiting_tagging || []);
+				loadSeries(api_key).then(() => updateLinkDownload(link, {
+					phase: 'done', error: false,
+					text: (seriesData.awaiting_tagging || []).some(id => !toTagBefore.has(id))
+						? 'Downloaded to the folder to tag.'
+						: 'Downloaded.'
+				}));
+			} else if (state.lastStatus === 'canceled') {
+				updateLinkDownload(link, {phase: 'failed', error: true, text: 'Download canceled.'});
+			} else {
+				// Give the retry from another mirror a moment to show up.
+				state.timer = setTimeout(() => updateLinkDownload(link, {
+					phase: 'failed', error: true,
+					text: "The download failed and no other mirror on this page worked."
+				}), RETRY_GRACE_MS);
+			}
+		});
+	});
 }
 
 function addManualSearch(result, force, button, status, api_key, issue_id=null) {
@@ -1030,11 +1151,13 @@ function addManualSearch(result, force, button, status, api_key, issue_id=null) 
 	sendAPI('POST', url, api_key, {}, {link: result.link, indexer_id: result.indexer_id, force_match: force})
 	.then(response => response.json())
 	.then(json => {
-		const count = json.result?.length || 0;
-		setStatus(status, count
-			? `Added ${count === 1 ? 'a download' : `${count} downloads`} to the queue.`
-			: 'Already in the queue.');
-		button.textContent = 'Queued';
+		const downloads = json.result || [];
+		if (downloads.length) {
+			trackLinkDownloads(result.link, downloads);
+		} else {
+			setStatus(status, 'Already in the queue.');
+			button.textContent = 'Queued';
+		}
 	})
 	.catch(async e => {
 		const json = await apiError(e);
@@ -1123,6 +1246,7 @@ usingApiKey()
 		}
 	});
 
+	watchLinkDownloads(api_key);
 	socket_ready.then(socket => socket.on('downloaded_status', data => {
 		if (data.volume_id !== volume_id) return;
 		data.downloaded_issues.forEach(id => new IssueEntry(id, api_key).setDownloaded(true));
