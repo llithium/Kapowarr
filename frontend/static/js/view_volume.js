@@ -1041,7 +1041,9 @@ function addManualSearch(result, force, button, status, api_key, issue_id=null) 
 		button.disabled = false;
 		setStatus(status, json.error === 'EnqueuingDownloadFailure'
 			? (enqueueFailureReasonMap[json.result?.reason] || "Couldn't add this download. Try again.")
-			: "Couldn't add this download. Try again.", true);
+			: json.error
+				? `Couldn't add this download: ${json.result?.description || json.error}`
+				: "Couldn't add this download because Kapowarr hit an error. The log has the details.", true);
 	});
 };
 

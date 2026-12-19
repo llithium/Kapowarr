@@ -4,7 +4,7 @@
 Getting downloads from a GC page
 """
 
-from asyncio import gather
+from asyncio import TimeoutError as AsyncTimeoutError, gather
 from functools import reduce
 from hashlib import sha1
 from re import IGNORECASE, compile
@@ -570,8 +570,14 @@ async def __purify_download_group(
                 )
                 continue
 
-            except ClientError:
-                # Page blocked by CF and FS not setup
+            except (ClientError, AsyncTimeoutError):
+                # Page blocked by CF and FS not setup, or the mirror timed out
+                continue
+
+            except Exception:
+                # A mirror that behaves unexpectedly shouldn't stop us from
+                # trying the other mirrors
+                LOGGER.exception(f'Failed to test link {link}')
                 continue
 
             if pure_link in skip_links:
@@ -612,6 +618,13 @@ async def __purify_download_group(
                 # Link works but the download limit for the service is
                 # reached
                 limit_reached = True
+
+            except Exception:
+                # A bug or unexpected answer from one service shouldn't stop
+                # us from trying the other mirrors
+                LOGGER.exception(
+                    f'Failed to prepare download from {pure_link}'
+                )
 
             else:
                 return dl_instance, limit_reached
@@ -784,7 +797,7 @@ class GetComicsPage:
 
                 soup = BeautifulSoup(await response.text(), 'html.parser')
 
-            except ClientError:
+            except (ClientError, AsyncTimeoutError):
                 raise EnqueuingDownloadFailure(
                     EnqueuingDownloadFailureReason.WEBPAGE_BROKEN
                 )

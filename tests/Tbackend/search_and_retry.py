@@ -244,6 +244,45 @@ class MirrorRetry(unittest.TestCase):
         self.assertIsInstance(result, FakeDownload)
         self.assertEqual(made, ['https://pixeldrain.com/u/b'])
 
+    def test_unexpected_mirror_error_moves_on_to_next_mirror(self):
+        group = {
+            'web_sub_title': 'Saga #5',
+            'info': {'special_version': None, 'issue_number': 5.0},
+            'links': {
+                GCDownloadSource.MEGA: ['https://mega.nz/file/a'],
+                GCDownloadSource.PIXELDRAIN: ['https://pixeldrain.com/u/b'],
+                GCDownloadSource.MEDIAFIRE: ['https://mediafire.com/c'],
+            }
+        }
+
+        class BrokenDownload:
+            def __init__(self, download_link, **kwargs):
+                raise AttributeError("'dict' object has no attribute")
+
+        class FakeDownload:
+            def __init__(self, download_link, **kwargs):
+                self.link = download_link
+
+        async def purify(source, link):
+            if source == GCDownloadSource.PIXELDRAIN:
+                raise asyncio.TimeoutError
+            if source == GCDownloadSource.MEGA:
+                return link, BrokenDownload
+            return link, FakeDownload
+
+        with patch.object(getcomics, 'Volume'), \
+                patch.object(getcomics, 'refine_special_version',
+                             side_effect=lambda v, info: info), \
+                patch.object(getcomics, 'iter_commit', iter), \
+                patch.object(getcomics.LOGGER, 'exception'), \
+                patch.dict(getcomics.__dict__, {'__purify_link': purify}):
+            result = asyncio.run(getcomics._retry_download_group(
+                [group], 'Saga #5', 'https://getcomics.org/x', 'Saga',
+                1, None, False, set()
+            ))
+
+        self.assertEqual(result.link, 'https://mediafire.com/c')
+
     def test_retry_group_reports_when_nothing_else_works(self):
         group = {
             'web_sub_title': 'Saga #5',
