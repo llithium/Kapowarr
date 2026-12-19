@@ -9,12 +9,11 @@ from backend.base.definitions import (IndexerClient, IssueData,
                                       QueryResult, SearchAction,
                                       SearchIterationStats, SearchQuery,
                                       SearchResultData, SpecialVersion)
-from backend.base.file_extraction import refine_special_version
 from backend.base.helpers import (check_overlapping_issues,
                                   extract_year_from_date, force_range)
 from backend.base.logging import LOGGER
 from backend.implementations.indexer_client_manager import IndexerClients
-from backend.implementations.matching import check_search_result_match
+from backend.implementations.matching import match_search_result
 from backend.implementations.query_builder_manager import QueryBuilders
 from backend.implementations.search_action_planner import SearchActionPlanner
 from backend.implementations.volumes import Volume
@@ -273,17 +272,12 @@ class SearchCoordinator:
                 )
 
                 for indexer_result in indexer_results.results:
-                    indexer_result = refine_special_version(
-                        self.volume_data,
-                        indexer_result
-                    )
-
-                    is_duplicate = indexer_result["link"] in self.found_links
-
-                    match_result = check_search_result_match(
+                    indexer_result, match_result = match_search_result(
                         indexer_result, self.volume_data, self.issue_data,
                         self.number_to_year, calculated_issue_number
                     )
+
+                    is_duplicate = indexer_result["link"] in self.found_links
                     if match_result['match']:
                         stats.matched_count += 1
 

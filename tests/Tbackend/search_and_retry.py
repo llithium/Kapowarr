@@ -114,6 +114,73 @@ class PackMatching(unittest.TestCase):
         )
         self.assertFalse(match['match'])
 
+    def _vai_match(self, title, issue=None):
+        from backend.base.file_extraction import extract_filename_data
+        from backend.implementations.matching import match_search_result
+        volume = SimpleNamespace(
+            title='Something is Killing the Children', alt_title=None,
+            year=2020, volume_number=1,
+            special_version=SpecialVersion.VOLUME_AS_ISSUE
+        )
+        issues = [_issue(i, i, date=f'{2019 + i}-01-01') for i in range(1, 10)]
+        years = {float(i): 2019 + i for i in range(1, 10)}
+        result = {
+            **extract_filename_data(
+                title, assume_volume_number=False, fix_year=True
+            ),
+            'link': 'https://getcomics.org/x', 'display_title': title,
+            'size': 1, 'indexer_id': 1, 'indexer_title': 'GetComics'
+        }
+        return match_search_result(
+            result, volume, issues, years, issue  # type: ignore
+        )[1]
+
+    def test_volume_as_issue_series_rejects_single_issues(self):
+        for title in (
+            'Something is Killing the Children #9 (2028)',
+            'Something is Killing the Children #1 - 9 (2028)',
+        ):
+            for issue in (None, 9.0):
+                match = self._vai_match(title, issue)
+                self.assertFalse(match['match'], (title, issue))
+
+        self.assertEqual(
+            self._vai_match('Something is Killing the Children #9 (2028)')[
+                'match_issue'
+            ],
+            'Single issues, but this series is collected volumes'
+        )
+
+    def test_volume_as_issue_series_accepts_volumes(self):
+        for title in (
+            'Something is Killing the Children Vol. 9 (TPB) (2028)',
+            'Something is Killing the Children Vol. 9 (2028)',
+        ):
+            for issue in (None, 9.0):
+                match = self._vai_match(title, issue)
+                self.assertTrue(match['match'], (title, issue, match))
+
+    def test_volume_as_issue_page_skips_single_issue_groups(self):
+        from backend.base.file_extraction import extract_filename_data
+        from backend.implementations.matching import download_group_filter
+        volume = SimpleNamespace(
+            title='Something is Killing the Children', alt_title=None,
+            year=2020, volume_number=1,
+            special_version=SpecialVersion.VOLUME_AS_ISSUE
+        )
+        issues = [_issue(i, i) for i in range(1, 10)]
+
+        def keeps(title):
+            return download_group_filter(
+                extract_filename_data(
+                    title, assume_volume_number=False, fix_year=True
+                ),
+                volume, 2028, issues  # type: ignore
+            )
+
+        self.assertFalse(keeps('Something is Killing the Children #9 (2028)'))
+        self.assertTrue(keeps('Something is Killing the Children Vol. 9 (2028)'))
+
     def test_exact_issue_ranks_above_pack(self):
         coordinator = search_full.SearchCoordinator.__new__(
             search_full.SearchCoordinator

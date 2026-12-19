@@ -6,12 +6,11 @@ from time import time
 from typing import Dict, List
 
 from backend.base.definitions import SearchResultData
-from backend.base.file_extraction import refine_special_version
 from backend.base.helpers import extract_year_from_date
 from backend.base.logging import LOGGER
 from backend.features.search_full import choose_downloads
 from backend.implementations.indexer_client_manager import IndexerClients
-from backend.implementations.matching import (check_search_result_match,
+from backend.implementations.matching import (match_search_result,
                                               match_title)
 from backend.implementations.volumes import Volume
 from backend.internals.db import get_db
@@ -89,10 +88,7 @@ def discover_downloads() -> Dict[int, List[SearchResultData]]:
 
         matched_releases: List[SearchResultData] = []
         for release in releases:
-            release = refine_special_version(
-                volume_data, release
-            )
-            match_result = check_search_result_match(
+            release, match_result = match_search_result(
                 release, volume_data, issue_data, number_to_year, None
             )
             if match_result["match"]:

@@ -864,7 +864,8 @@ const matchIssueLabels = {
 	"Volume numbers don't match": 'Different volume number',
 	'Annual conflict': 'Annual, not regular issues (or the other way round)',
 	"Issue numbers don't match": 'Wrong issue number',
-	'Link is blocklisted': 'Blocked'
+	'Link is blocklisted': 'Blocked',
+	'Single issues, but this series is collected volumes': 'Single issues, but this series is collected volumes'
 };
 
 let linksSearch = null;
