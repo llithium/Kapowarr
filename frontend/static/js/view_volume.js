@@ -268,6 +268,10 @@ function renderAutoDownload() {
 	if (to_tag)
 		summary += ` ${issues(to_tag)} ${to_tag === 1 ? 'is' : 'are'} waiting in your folder to tag, so ${to_tag === 1 ? 'it isn\'t' : 'they aren\'t'} downloaded again.`;
 	document.querySelector('#sp-auto-summary').textContent = summary;
+	const clearAll = document.querySelector('#sp-clear-tag');
+	clearAll.classList.toggle('hidden', !to_tag);
+	clearAll.title = 'For files that were deleted from the folder to tag, e.g. because they were the wrong download. Automatic downloads will look for these issues again.';
+	clearAll.onclick = () => clearToTag(currentApiKey, null, document.querySelector('#sp-auto-status'));
 
 	// Status labels in the issue list follow what's wanted
 	if (ViewEls.issues_list.children.length)
@@ -746,8 +750,12 @@ function showIssue(issue_id, api_key, focusPanel) {
 	ViewEls.panel.tab_issue.classList.remove('hidden');
 	document.querySelector('#issue-info-title').textContent = issue.title
 		? `#${issue.issue_number} · ${issue.title}` : `Issue #${issue.issue_number}`;
+	const toTag = !issue.files.length && Boolean(seriesData?.awaiting_tagging?.includes(issue.id));
 	document.querySelector('#issue-info-meta').textContent =
-		[issue.date ? `Released ${issue.date}` : '', issue.files.length ? 'Has file' : 'Missing'].filter(Boolean).join(' · ');
+		[issue.date ? `Released ${issue.date}` : '', issue.files.length ? 'Has file' : toTag ? 'To tag' : 'Missing'].filter(Boolean).join(' · ');
+	document.querySelector('#issue-to-tag').classList.toggle('hidden', !toTag);
+	document.querySelector('#issue-clear-tag').onclick = () =>
+		clearToTag(api_key, issue_id, document.querySelector('#issue-status-line'));
 	const desc = document.querySelector('#issue-info-desc');
 	desc.innerHTML = issue.description || '';
 	desc.classList.toggle('hidden', !issue.description);
@@ -795,6 +803,19 @@ function showIssue(issue_id, api_key, focusPanel) {
 	};
 	document.querySelector('#issue-manualsearch').onclick = () => showManualSearch(api_key, issue_id);
 	if (focusPanel) openPanel('issue');
+}
+
+// Issues downloaded to the folder to tag show "To tag" until a file is
+// imported. Clearing it (e.g. after deleting a wrong download) makes them
+// missing again, so automatic downloads look for them.
+function clearToTag(api_key, issue_id, status) {
+	const url = issue_id === null ? `/volumes/${volume_id}/tagging` : `/issues/${issue_id}/tagging`;
+	sendAPI('DELETE', url, api_key)
+	.then(() => loadSeries(api_key))
+	.then(() => setStatus(status, issue_id === null
+		? 'Cleared. These issues show as missing again.'
+		: 'Cleared. This issue shows as missing again.'))
+	.catch(async e => setStatus(status, await errorText(e), true));
 }
 
 function runIssueTask(api_key, issue_id, cmd, paths) {

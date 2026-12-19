@@ -55,6 +55,7 @@ from backend.implementations.naming import (generate_volume_folder_name,
                                             preview_mass_rename)
 from backend.implementations.remote_mapping import RemoteMappings
 from backend.implementations.root_folders import RootFolders
+from backend.implementations.tagging_folder import clear_awaiting_tagging
 from backend.implementations.volumes import Library, delete_issue_file
 from backend.internals.db import DBConnection
 from backend.internals.db_backup_import import (create_database_copy,
@@ -1236,6 +1237,24 @@ def api_issues(id: int):
 
         result = issue.get_data()
         return return_api(result)
+
+
+@api.route('/volumes/<int:id>/tagging', methods=['DELETE'])
+@error_handler
+@auth
+def api_volume_clear_tagging(id: int):
+    Library.get_volume(id)
+    clear_awaiting_tagging(id)
+    return return_api({})
+
+
+@api.route('/issues/<int:id>/tagging', methods=['DELETE'])
+@error_handler
+@auth
+def api_issue_clear_tagging(id: int):
+    volume_id = Library.get_issue(id).get_data().volume_id
+    clear_awaiting_tagging(volume_id, id)
+    return return_api({})
 
 
 # region Manual File Match

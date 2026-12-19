@@ -149,3 +149,30 @@ def get_awaiting_tagging(volume_id: int) -> Set[int]:
             (volume_id, round(time()) - AWAITING_DAYS * 24 * 60 * 60)
         )
     }
+
+
+def clear_awaiting_tagging(
+    volume_id: int,
+    issue_id: Union[int, None] = None
+) -> None:
+    """Stop treating issues as waiting in the tagging folder, e.g. because
+    the wrong file was downloaded and deleted. Automatic downloads will look
+    for them again.
+
+    Args:
+        volume_id (int): The ID of the volume.
+        issue_id (Union[int, None], optional): Only clear this issue.
+            Defaults to None, which clears every issue of the volume.
+    """
+    get_db().execute(
+        """
+        DELETE FROM issues_awaiting_tagging
+        WHERE issue_id IN (
+            SELECT id FROM issues
+            WHERE volume_id = :volume_id
+                AND (:issue_id IS NULL OR id = :issue_id)
+        );
+        """,
+        {'volume_id': volume_id, 'issue_id': issue_id}
+    )
+    return

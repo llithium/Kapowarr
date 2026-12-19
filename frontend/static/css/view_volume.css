@@ -984,3 +984,20 @@ main.series-page .sp-auto-summary {
 	font-size: .82rem;
 	line-height: 1.45;
 }
+
+main.series-page .sp-to-tag {
+	margin-top: 10px;
+	padding: 10px 12px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--warn-color) 12%, transparent);
+	font-size: .82rem;
+	line-height: 1.45;
+}
+
+main.series-page .sp-to-tag p {
+	margin: 0 0 4px;
+}
+
+main.series-page #sp-clear-tag {
+	margin-top: 6px;
+}

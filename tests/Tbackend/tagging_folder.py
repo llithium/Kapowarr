@@ -12,7 +12,8 @@ from backend.base.helpers import Singleton
 from backend.features import post_processing
 from backend.features.post_processing import (PostProcessor,
                                               PostProcessorTorrentsCopy)
-from backend.implementations.tagging_folder import (get_awaiting_tagging,
+from backend.implementations.tagging_folder import (clear_awaiting_tagging,
+                                                    get_awaiting_tagging,
                                                     mark_awaiting_tagging,
                                                     place_in_tagging_folder)
 from backend.implementations.volumes import Volume
@@ -192,6 +193,16 @@ class TaggingFolderTest(unittest.TestCase):
     def test_whole_volume_downloads_mark_every_issue(self):
         mark_awaiting_tagging(1, None, join(self.tagging, 'tpb.cbz'))
         self.assertEqual(get_awaiting_tagging(1), {1, 2, 3, 4, 5})
+
+
+    def test_clearing_one_issue_or_the_whole_series(self):
+        mark_awaiting_tagging(1, None, join(self.tagging, 'tpb.cbz'))
+        clear_awaiting_tagging(1, 3)
+        self.assertEqual(get_awaiting_tagging(1), {1, 2, 4, 5})
+        clear_awaiting_tagging(2)
+        self.assertEqual(get_awaiting_tagging(1), {1, 2, 4, 5})
+        clear_awaiting_tagging(1)
+        self.assertEqual(get_awaiting_tagging(1), set())
 
 
 if __name__ == '__main__':

@@ -159,6 +159,7 @@
 							<input type="checkbox" id="monitor-issues-input"><span>Mark new issues as wanted when they come out</span>
 						</label>
 						<p id="sp-auto-summary" class="sp-auto-summary"></p>
+						<button type="button" id="sp-clear-tag" class="sp-link hidden">Clear "To tag" for all issues</button>
 						<p id="sp-auto-status" class="sp-status" role="status"></p>
 					</section>
 
@@ -212,6 +213,10 @@
 					<div class="sp-section sp-issue-head">
 						<h3 id="issue-info-title" class="sp-issue-title"></h3>
 						<p id="issue-info-meta" class="sp-meta"></p>
+						<div id="issue-to-tag" class="sp-to-tag hidden">
+							<p>Downloaded to your folder to tag. Automatic downloads skip it until it's imported.</p>
+							<button type="button" id="issue-clear-tag" class="sp-link">Clear "To tag"</button>
+						</div>
 						<div class="sp-actions download-ui">
 							<button type="button" id="issue-autosearch" class="secondary-action"><img src="{{url_base}}/static/img/search.svg" alt=""><span>Auto download</span></button>
 							<button type="button" id="issue-manualsearch" class="secondary-action"><img src="{{url_base}}/static/img/manual_search.svg" alt=""><span>Find links</span></button>
