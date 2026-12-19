@@ -117,14 +117,18 @@ class IssueEntry {
 	};
 
 	setDownloaded(downloaded, update_summary=true) {
-		const wanted = !downloaded && Boolean(seriesData?.wanted_issues?.includes(this.id));
+		const to_tag = !downloaded && Boolean(seriesData?.awaiting_tagging?.includes(this.id));
+		const wanted = !downloaded && !to_tag && Boolean(seriesData?.wanted_issues?.includes(this.id));
 		this.status.classList.toggle('success', Boolean(downloaded));
-		this.status.classList.toggle('error', !downloaded && !wanted);
+		this.status.classList.toggle('error', !downloaded && !wanted && !to_tag);
 		this.status.classList.toggle('wanted', wanted);
+		this.status.classList.toggle('to-tag', to_tag);
 		this.status.title = downloaded ? 'This issue has a file'
+			: to_tag ? 'Downloaded to your folder to tag. It shows up here once you import it.'
 			: wanted ? 'No file yet. Kapowarr downloads it automatically once it\'s found.'
 			: 'No file for this issue yet';
-		this.status.querySelector('.issue-status-label').textContent = downloaded ? 'Has file' : wanted ? 'Wanted' : 'Missing';
+		this.status.querySelector('.issue-status-label').textContent = downloaded ? 'Has file'
+			: to_tag ? 'To tag' : wanted ? 'Wanted' : 'Missing';
 		if (update_summary) updateIssueSummary();
 	};
 };
@@ -253,11 +257,16 @@ function renderAutoDownload() {
 	else if (mode === 'new')
 		summary = (wanted ? `Waiting for ${issues(wanted)} that came out recently.` : 'Waiting for the next issue to come out.') + when;
 	else if (mode === 'missing')
-		summary = (missing ? `Looking for ${issues(missing)}.` : 'You have every issue. New ones download when they\'re posted.') + when;
+		summary = (wanted ? `Looking for ${issues(wanted)}.`
+			: missing ? 'Nothing else to look for right now.'
+			: 'You have every issue. New ones download when they\'re posted.') + when;
 	else
 		summary = (wanted ? `Looking for ${issues(wanted)} you picked.` : 'Mark issues with the bookmark in the issue list to download them.') + (wanted ? when : '');
-	if (mode !== 'off' && (mode === 'missing' ? missing : wanted))
+	if (mode !== 'off' && wanted)
 		summary += ' Only new posts are checked. To search older posts now, use Auto download.';
+	const to_tag = (seriesData.awaiting_tagging || []).length;
+	if (to_tag)
+		summary += ` ${issues(to_tag)} ${to_tag === 1 ? 'is' : 'are'} waiting in your folder to tag, so ${to_tag === 1 ? 'it isn\'t' : 'they aren\'t'} downloaded again.`;
 	document.querySelector('#sp-auto-summary').textContent = summary;
 
 	// Status labels in the issue list follow what's wanted

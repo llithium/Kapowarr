@@ -41,6 +41,7 @@ from backend.implementations.file_matching import scan_files
 from backend.implementations.file_processing import mass_process_files
 from backend.implementations.matching import match_title
 from backend.implementations.root_folders import RootFolders
+from backend.implementations.tagging_folder import get_awaiting_tagging
 from backend.internals.db import commit, get_db
 from backend.internals.db_models import FilesDB, GeneralFilesDB
 from backend.internals.server import (DownloadedStatusEvent,
@@ -352,6 +353,9 @@ class Volume:
 
         volume_info['issues'] = [i.todict() for i in self.get_issues()]
         volume_info['general_files'] = self.get_general_files()
+        volume_info['awaiting_tagging'] = sorted(
+            get_awaiting_tagging(self.id)
+        )
         volume_info['auto_download'] = self.get_auto_download().value
         volume_info['wanted_issues'] = (
             [i for i, _ in self.get_open_issues()]
@@ -507,13 +511,15 @@ class Volume:
             List[Tuple[int, float]]: The ID and calculated issue number of
                 the open issues.
         """
-        if (
-            monitored_only
-            and self.get_auto_download() == AutoDownloadMode.MISSING
-        ):
-            monitored_only = False
+        awaiting: Set[int] = set()
+        if monitored_only:
+            # Don't download again what's waiting in the tagging folder
+            awaiting = get_awaiting_tagging(self.id)
 
-        return get_db().execute(
+            if self.get_auto_download() == AutoDownloadMode.MISSING:
+                monitored_only = False
+
+        open_issues = get_db().execute(
             f"""
             SELECT i.id, i.calculated_issue_number
             FROM issues i
@@ -527,6 +533,7 @@ class Volume:
             """,
             (self.id,)
         ).fetchall()
+        return [i for i in open_issues if i[0] not in awaiting]
 
     def get_all_files(self) -> List[FileData]:
         """Get the files and general files matched to the volume.

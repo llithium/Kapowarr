@@ -413,6 +413,14 @@ CREATE TABLE IF NOT EXISTS volume_auto_download(
     FOREIGN KEY (volume_id) REFERENCES volumes(id)
         ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS issues_awaiting_tagging(
+    issue_id INTEGER PRIMARY KEY,
+    filepath TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+
+    FOREIGN KEY (issue_id) REFERENCES issues(id)
+        ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS volumes_covers(
     volume_id INTEGER UNIQUE NOT NULL,
     cover BLOB,

@@ -381,6 +381,11 @@ main.series-page .issue-status.error .issue-status-label {
 	color: var(--error-color);
 }
 
+main.series-page .issue-status.to-tag .issue-status-label {
+	background: color-mix(in srgb, var(--warn-color) 15%, transparent);
+	color: var(--warn-color);
+}
+
 main.series-page .issue-status.wanted .issue-status-label {
 	background: color-mix(in srgb, var(--action-color) 13%, transparent);
 	color: var(--action-color);

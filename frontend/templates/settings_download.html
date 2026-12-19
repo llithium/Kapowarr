@@ -51,6 +51,23 @@
 						</td>
 					</tr>
 					<tr>
+						<th><label for="finished-downloads-input">When a download finishes</label></th>
+						<td>
+							<select id="finished-downloads-input">
+								<option value="library">Move it into the library</option>
+								<option value="tagging">Put it in a folder to tag first</option>
+							</select>
+							<p>Kapowarr can leave finished downloads in a folder so you can tag them (for example with ComicTagger) before they go into the library.</p>
+						</td>
+					</tr>
+					<tr id="tagging-folder-row" class="hidden">
+						<th><label for="tagging-folder-input">Folder to tag in</label></th>
+						<td>
+							<input type="text" id="tagging-folder-input" spellcheck="false">
+							<p>Open this folder in ComicTagger and tag the files. Then add them with Import files, or let ComicTagger move them into your library folder and run Import files. Import files only looks inside root folders, so a folder inside one (like <code>Comics/_To tag</code>) is the easiest. Kapowarr won't download those issues again for 30 days while they wait here.</p>
+						</td>
+					</tr>
+					<tr>
 						<th><label for="empty-download-folder">Empty download folder</label></th>
 						<td>
 							<button type="button" id="empty-download-folder">Reset</button>
