@@ -463,8 +463,10 @@ class LibraryFilter(BaseEnum):
     `WHERE ...` SQL statement
     """
 
-    WANTED = "WHERE issues_downloaded_monitored < issue_count_monitored"
-    "Monitored issues without a file"
+    WANTED = ("WHERE monitored = 1 "
+              "AND issues_downloaded_monitored < issue_count_monitored")
+    """Series with automatic downloads on that still want issues. Issue flags
+    alone don't count: they're kept when automatic downloads are off."""
     MISSING = "WHERE issues_downloaded < issue_count"
     "Any issue without a file, monitored or not"
     NO_FILES = "WHERE issues_downloaded = 0"
