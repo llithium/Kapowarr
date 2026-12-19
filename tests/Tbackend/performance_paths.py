@@ -66,6 +66,20 @@ class PerformancePaths(unittest.TestCase):
             # Volumes with missing issues sort first
             self.assertEqual(ids(None, LibrarySorting.MISSING), [2, 1, 3])
 
+    def test_wanted_filter_needs_automatic_downloads_on(self):
+        # Issue flags are kept when automatic downloads are turned off, so
+        # flagged issues of a series that's off aren't wanted.
+        self.db.execute('UPDATE issues SET monitored = 1;')
+        with patch('backend.implementations.volumes.get_db', return_value=self.cursor):
+            def ids():
+                return [v['id'] for v in Library.get_public_volumes(
+                    LibrarySorting.TITLE, LibraryFilter.WANTED
+                )]
+
+            self.assertEqual(ids(), [1])
+            self.db.execute('UPDATE volumes SET monitored = 0 WHERE id = 1;')
+            self.assertEqual(ids(), [])
+
     def test_targeted_paths_ignore_hidden_missing_outside_and_duplicate_files(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
