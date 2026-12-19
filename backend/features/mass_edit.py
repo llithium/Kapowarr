@@ -109,7 +109,9 @@ class MassEditorSearch(MassEditorAction):
 
         download_handler = DownloadHandler()
         for volume_id in _iter_volumes_with_progress(self):
-            search_results = auto_search(volume_id)
+            # The user picked these volumes, so search them even when they
+            # are unmonitored.
+            search_results = auto_search(volume_id, respect_monitoring=False)
             download_handler.add_multiple(
                 (result['link'], volume_id, None, False)
                 for result in search_results

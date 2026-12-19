@@ -993,6 +993,8 @@ class QueryKeys:
     volume_number: int
     special_version: SpecialVersion
     issue_number: Union[str, None]
+    issue_year: Union[int, None] = None
+    "The release year of the issue being searched for, if known"
 
 
 @dataclass

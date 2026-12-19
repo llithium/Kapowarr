@@ -499,6 +499,15 @@ def check_search_result_match(
                     'match_issue': "Issue numbers don't match"
                 }
 
+        elif isinstance(issue_number, tuple):
+            # Issue search with a pack (e.g. #1-12). It's useful as long as
+            # the searched issue is in it. Exact issues still rank higher.
+            if not issue_number[0] <= calculated_issue_number <= issue_number[1]:
+                return {
+                    'match': False,
+                    'match_issue': "Issue isn't in this pack"
+                }
+
         elif issue_number != calculated_issue_number:
             # Issue search, but
             # extracted issue number(s) don't match number of searched issue

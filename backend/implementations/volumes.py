@@ -483,15 +483,24 @@ class Volume:
         ]
         return result
 
-    def get_open_issues(self) -> List[Tuple[int, float]]:
-        """Get the issues that are not matched to a file and are monitored.
+    def get_open_issues(
+        self,
+        monitored_only: bool = True
+    ) -> List[Tuple[int, float]]:
+        """Get the issues that are not matched to a file.
+
+        Args:
+            monitored_only (bool, optional): Only return issues that are
+                monitored. Turn off for searches the user started by hand,
+                which should look for every missing issue.
+                Defaults to True.
 
         Returns:
             List[Tuple[int, float]]: The ID and calculated issue number of
                 the open issues.
         """
         return get_db().execute(
-            """
+            f"""
             SELECT i.id, i.calculated_issue_number
             FROM issues i
             LEFT JOIN issues_files if
@@ -499,7 +508,8 @@ class Volume:
             WHERE
                 file_id IS NULL
                 AND volume_id = ?
-                AND monitored = 1;
+                {'AND monitored = 1' if monitored_only else ''}
+            ORDER BY i.calculated_issue_number;
             """,
             (self.id,)
         ).fetchall()

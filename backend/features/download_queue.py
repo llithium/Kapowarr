@@ -5,7 +5,8 @@ from __future__ import annotations
 from asyncio import gather, run
 from os import listdir
 from os.path import basename, join
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Tuple, Type, Union
+from typing import (TYPE_CHECKING, Any, Dict, Iterable, List, Set, Tuple,
+                    Type, Union)
 from urllib.parse import urlsplit
 
 from backend.base.custom_exceptions import (ClientNotWorking,
@@ -52,8 +53,19 @@ download_type_to_class: Dict[DownloadClientIdentifier, Type[Download]] = {
 }
 
 
+MAX_MIRROR_RETRIES = 5
+"How many other links on the same page to try after a download fails"
+
+
 class DownloadHandler(metaclass=Singleton):
     queue: List[Download] = []
+
+    _forced_matches: Dict[int, bool] = {}
+    "Download ID to whether it was forced, so a retry can do the same"
+
+    _failed_links: Dict[Tuple[str, Union[str, None]], Set[str]] = {}
+    """(web link, web sub title) to the links of that download that failed,
+    so a retry uses another mirror or service"""
 
     def __init__(self) -> None:
         """Setup the download handler"""
@@ -82,6 +94,7 @@ class DownloadHandler(metaclass=Singleton):
                 self._remove_mega(exclude_id=download.id)
 
         ws.emit(status_event)
+        retry = False
         if download.state == DownloadState.SHUTDOWN_STATE:
             PostProcessor.shutdown(download)
             return
@@ -91,6 +104,7 @@ class DownloadHandler(metaclass=Singleton):
 
         elif download.state == DownloadState.FAILED_STATE:
             PostProcessor.failed(download)
+            retry = True
 
         elif download.state == DownloadState.DOWNLOADING_STATE:
             download.state = DownloadState.IMPORTING_STATE
@@ -103,9 +117,78 @@ class DownloadHandler(metaclass=Singleton):
 
         self.queue.remove(download)
         ws.emit(RemovedFromQueueEvent(download))
+        forced_match = self._forced_matches.pop(download.id, False)
+
+        if retry:
+            self._retry_from_other_link(download, forced_match)
 
         self._process_queue()
         return
+
+    def _retry_from_other_link(
+        self,
+        download: Download,
+        forced_match: bool
+    ) -> bool:
+        """After a direct download failed, queue the same download again
+        from another link on its page (a mirror or another service), so one
+        flaky host doesn't make the whole download fail.
+
+        Args:
+            download (Download): The download that failed.
+            forced_match (bool): Whether the download was forced.
+
+        Returns:
+            bool: Whether a new download was queued.
+        """
+        if (
+            isinstance(download, ExternalDownload)
+            or not download.web_link
+            or not self.settings.sv.downloads_enabled
+        ):
+            return False
+
+        key = (download.web_link, download.web_sub_title)
+        failed_links = self._failed_links.setdefault(key, set())
+        failed_links.update((download.download_link, download.pure_link))
+        if len(failed_links) > MAX_MIRROR_RETRIES * 2:
+            LOGGER.info(
+                'Not retrying download from %s; too many links failed',
+                download.web_link
+            )
+            return False
+
+        async def get_retry() -> Download:
+            page = GetComicsPage(download.web_link or '')
+            await page.load_data()
+            return await page.create_retry_download(
+                download.web_sub_title,
+                download.volume_id,
+                download.issue_id,
+                forced_match,
+                failed_links
+            )
+
+        try:
+            new_download = run(get_retry())
+
+        except EnqueuingDownloadFailure as e:
+            LOGGER.info(
+                'No other working link for failed download from %s; '
+                'fail_reason="%s"',
+                download.web_link, e.reason.value
+            )
+            return False
+
+        LOGGER.info(
+            'Download from %s failed; retrying from %s',
+            download.web_link, new_download.source_name
+        )
+        self.queue += self.__prepare_downloads_for_queue(
+            [new_download],
+            forced_match=forced_match
+        )
+        return True
 
     def __run_torrent_download(self, download: TorrentDownload) -> None:
         """Start a torrent download. Intended to be run in a thread.
@@ -312,6 +395,8 @@ class DownloadHandler(metaclass=Singleton):
                         'web_sub_title': download.web_sub_title
                     }
                 ).lastrowid
+
+            self._forced_matches[download.id] = forced_match
 
             if not isinstance(download, ExternalDownload):
                 download.download_thread = Server().get_db_thread(
