@@ -114,7 +114,13 @@ class GetComicsIndexer(BaseIndexerClient):
         )
         self.request_count += 1
         if not page:
-            return QueryResult([], next_page_available=False)
+            # A search without results still returns a page, so failing to
+            # get the first page means the site couldn't be reached.
+            return QueryResult(
+                [],
+                next_page_available=False,
+                failed=query['page'] == 1
+            )
 
         soup = BeautifulSoup(page, "html.parser")
 

@@ -3,17 +3,17 @@
 from asyncio import gather, run
 from typing import Dict, List, Set, Tuple, TypedDict, TypeVar, Union
 
+from backend.base.custom_exceptions import SearchSourceUnreachable
 from backend.base.definitions import (IndexerClient, IssueData,
                                       MatchedSearchResultData, QueryBuilder,
                                       QueryResult, SearchAction,
                                       SearchIterationStats, SearchQuery,
                                       SearchResultData, SpecialVersion)
-from backend.base.file_extraction import refine_special_version
 from backend.base.helpers import (check_overlapping_issues,
                                   extract_year_from_date, force_range)
 from backend.base.logging import LOGGER
 from backend.implementations.indexer_client_manager import IndexerClients
-from backend.implementations.matching import check_search_result_match
+from backend.implementations.matching import match_search_result
 from backend.implementations.query_builder_manager import QueryBuilders
 from backend.implementations.search_action_planner import SearchActionPlanner
 from backend.implementations.volumes import Volume
@@ -54,6 +54,8 @@ class SearchCoordinator:
         self.wanted_issues = wanted_issues
         self.found_results: List[MatchedSearchResultData] = []
         self.found_links: Set[str] = set()
+        self.unreachable_indexers: List[str] = []
+        "Titles of the indexers that couldn't be reached"
         self.is_issue_search = len(self.wanted_issues) == 1
 
         self.indexers: List[IndexerTeam] = []
@@ -248,9 +250,16 @@ class SearchCoordinator:
         while self.indexers and self.wanted_issues:
             all_results = await self._run_iteration()
 
+            unreachable_teams: List[IndexerTeam] = []
             for (indexer_query, indexer_results), team in zip(
                 all_results, self.indexers
             ):
+                if indexer_results.failed:
+                    # Trying more queries on a site that's down only makes
+                    # the search take longer.
+                    unreachable_teams.append(team)
+                    continue
+
                 stats = SearchIterationStats(
                     result_count=len(indexer_results.results),
                     matched_count=0,
@@ -263,17 +272,12 @@ class SearchCoordinator:
                 )
 
                 for indexer_result in indexer_results.results:
-                    indexer_result = refine_special_version(
-                        self.volume_data,
-                        indexer_result
-                    )
-
-                    is_duplicate = indexer_result["link"] in self.found_links
-
-                    match_result = check_search_result_match(
+                    indexer_result, match_result = match_search_result(
                         indexer_result, self.volume_data, self.issue_data,
                         self.number_to_year, calculated_issue_number
                     )
+
+                    is_duplicate = indexer_result["link"] in self.found_links
                     if match_result['match']:
                         stats.matched_count += 1
 
@@ -314,6 +318,13 @@ class SearchCoordinator:
 
                 team["search_action_planner"].process_stats(stats)
 
+            for team in unreachable_teams:
+                self.unreachable_indexers.append(
+                    team["indexer"].get_indexer_data()["title"]
+                )
+                await team["indexer"].shutdown()
+                self.indexers.remove(team)
+
         await gather(*(
             indexer['indexer'].shutdown()
             for indexer in self.indexers
@@ -347,7 +358,14 @@ def manual_search(
         wanted_issues = [issue_id]
         issue_number = volume.get_issue(issue_id).get_data().issue_number
     else:
+        # Look for the issues that are missing a file. Searching for issues
+        # that are already in the library only slows the search down and
+        # buries the useful results. If nothing is missing, the user most
+        # likely wants a replacement, so fall back to every issue.
         wanted_issues = [
+            issue_id
+            for issue_id, _ in volume.get_open_issues(monitored_only=False)
+        ] or [
             issue.id
             for issue in volume.get_issues(_skip_files=True)
         ]
@@ -362,6 +380,9 @@ def manual_search(
     coordinator = SearchCoordinator(volume_id, wanted_issues)
     results = run(coordinator.search())
     LOGGER.debug('Manual search results: %s', results)
+    if not results and coordinator.unreachable_indexers:
+        # Say that the site is down instead of "nothing found"
+        raise SearchSourceUnreachable(coordinator.unreachable_indexers)
     return results
 
 
@@ -433,7 +454,8 @@ def choose_downloads(
 
 def auto_search(
     volume_id: int,
-    issue_id: Union[int, None] = None
+    issue_id: Union[int, None] = None,
+    respect_monitoring: bool = True
 ) -> List[MatchedSearchResultData]:
     """Search for a volume or issue and automatically choose a result.
 
@@ -442,6 +464,11 @@ def auto_search(
         issue_id (Union[int, None], optional): The ID of the issue to search for,
             in the case that you want to search for an issue instead of a volume.
             Defaults to None.
+        respect_monitoring (bool, optional): Only search for monitored
+            volumes and issues. Scheduled searches keep this on. Searches the
+            user starts by hand turn it off, so that clicking "Auto download"
+            on an unmonitored series still does something.
+            Defaults to True.
 
     Returns:
         List[MatchedSearchResultData]: List with chosen search results.
@@ -458,20 +485,28 @@ def auto_search(
     )
 
     searchable_issues: List[Tuple[int, float]] = []
-    if not volume_data.monitored:
+    if respect_monitoring and not volume_data.monitored:
         # Volume is unmonitored so don't auto search
-        pass
+        LOGGER.info(
+            'Skipping auto search for volume %d because it is unmonitored',
+            volume_id
+        )
 
     elif issue_id is None:
         # Auto search volume
-        # Get open issues (monitored and no file).
-        searchable_issues = volume.get_open_issues()
+        # Get open issues (no file, and monitored if that's respected).
+        searchable_issues = volume.get_open_issues(
+            monitored_only=respect_monitoring
+        )
 
     else:
         # Auto search issue
         issue = volume.get_issue(issue_id)
         issue_data = issue.get_data()
-        if issue_data.monitored and not issue.get_files():
+        if (
+            (issue_data.monitored or not respect_monitoring)
+            and not issue.get_files()
+        ):
             # Issue is open
             searchable_issues = [(issue_id, issue_data.calculated_issue_number)]
 
@@ -491,12 +526,24 @@ def auto_search(
         if r["match"]
     ]
 
-    if issue_id is not None or volume_data.special_version not in (
+    if volume_data.special_version not in (
         SpecialVersion.NORMAL,
         SpecialVersion.VOLUME_AS_ISSUE
     ):
         # We're searching for one "item", so just grab first search result.
         result = search_results[:1] if search_results else []
+        LOGGER.debug('Auto search results: %s', result)
+        return result
+
+    if issue_id is not None:
+        # Searching for one issue. Results are ranked with exact issues
+        # first, but a pack that contains the issue is fine too, as long as
+        # it doesn't download issues that are already in the library.
+        result = choose_downloads(
+            search_results,
+            volume.get_open_issues(monitored_only=False),
+            volume_issues
+        )[:1]
         LOGGER.debug('Auto search results: %s', result)
         return result
 

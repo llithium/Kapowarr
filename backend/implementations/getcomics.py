@@ -4,11 +4,11 @@
 Getting downloads from a GC page
 """
 
-from asyncio import gather
+from asyncio import TimeoutError as AsyncTimeoutError, gather
 from functools import reduce
 from hashlib import sha1
 from re import IGNORECASE, compile
-from typing import Callable, List, Tuple, Type, Union
+from typing import Callable, Container, List, Tuple, Type, Union
 
 from aiohttp import ClientError
 from bencoding import bencode
@@ -516,7 +516,8 @@ async def __purify_download_group(
     issue_id: Union[int, None],
     web_link: str,
     web_title: Union[str, None],
-    forced_match: bool = False
+    forced_match: bool = False,
+    skip_links: Container[str] = ()
 ) -> Tuple[Union[Download, None], bool]:
     """Turn a download group into a working link and client for the link.
 
@@ -536,6 +537,11 @@ async def __purify_download_group(
         even if the setting for it is enabled.
             Defaults to False.
 
+        skip_links (Container[str], optional): Links (as on the page or after
+        following them) to not use, e.g. because downloading from them
+        already failed.
+            Defaults to ().
+
     Returns:
         Tuple[Union[Download, None], bool]: If successful, the download and
         `False`. If unsuccessful, `None` and whether it failed because the
@@ -544,6 +550,9 @@ async def __purify_download_group(
     limit_reached = False
     for source, links in group['links'].items():
         for link in iter_commit(links):
+            if link in skip_links:
+                continue
+
             try:
                 pure_link, DownloadClass = await __purify_link(source, link)
 
@@ -561,8 +570,17 @@ async def __purify_download_group(
                 )
                 continue
 
-            except ClientError:
-                # Page blocked by CF and FS not setup
+            except (ClientError, AsyncTimeoutError):
+                # Page blocked by CF and FS not setup, or the mirror timed out
+                continue
+
+            except Exception:
+                # A mirror that behaves unexpectedly shouldn't stop us from
+                # trying the other mirrors
+                LOGGER.exception(f'Failed to test link {link}')
+                continue
+
+            if pure_link in skip_links:
                 continue
 
             try:
@@ -600,6 +618,13 @@ async def __purify_download_group(
                 # Link works but the download limit for the service is
                 # reached
                 limit_reached = True
+
+            except Exception:
+                # A bug or unexpected answer from one service shouldn't stop
+                # us from trying the other mirrors
+                LOGGER.exception(
+                    f'Failed to prepare download from {pure_link}'
+                )
 
             else:
                 return dl_instance, limit_reached
@@ -675,6 +700,73 @@ async def _test_paths(
         )
 
 
+async def _retry_download_group(
+    download_groups: List[DownloadGroup],
+    web_sub_title: Union[str, None],
+    web_link: str,
+    web_title: Union[str, None],
+    volume_id: int,
+    issue_id: Union[int, None],
+    forced_match: bool,
+    skip_links: Container[str]
+) -> Download:
+    """Find the download group with the given sub title and get a download
+    for it from a link that isn't skipped (e.g. another mirror or service).
+
+    Args:
+        download_groups (List[DownloadGroup]): The groups on the page.
+        web_sub_title (Union[str, None]): The sub title of the group that
+            failed.
+        web_link (str): The link to the GC article.
+        web_title (Union[str, None]): The title of the GC article.
+        volume_id (int): The ID of the volume that the download is for.
+        issue_id (Union[int, None]): The ID of the issue that the download
+            is for.
+        forced_match (bool): The download was forced.
+        skip_links (Container[str]): The links that already failed.
+
+    Raises:
+        EnqueuingDownloadFailure: The group isn't on the page anymore, or
+            none of its other links work.
+
+    Returns:
+        Download: A download from another link of the same group.
+    """
+    volume_data = Volume(volume_id).get_data()
+    limit_reached = False
+    found_group = False
+    for group in download_groups:
+        if group['web_sub_title'] != web_sub_title:
+            continue
+        found_group = True
+
+        group["info"] = refine_special_version(volume_data, group["info"])
+        download, group_limit_reached = await __purify_download_group(
+            group,
+            volume_id,
+            issue_id,
+            web_link,
+            web_title,
+            forced_match,
+            skip_links
+        )
+        if download is not None:
+            return download
+        limit_reached = limit_reached or group_limit_reached
+
+    if not found_group:
+        raise EnqueuingDownloadFailure(
+            EnqueuingDownloadFailureReason.NO_MATCHES
+        )
+    if limit_reached:
+        raise EnqueuingDownloadFailure(
+            EnqueuingDownloadFailureReason.ONLY_RATE_LIMITED_LINKS
+        )
+    raise EnqueuingDownloadFailure(
+        EnqueuingDownloadFailureReason.NO_WORKING_LINKS
+    )
+
+
 # region Processing
 class GetComicsPage:
     def __init__(self, link: str) -> None:
@@ -705,7 +797,7 @@ class GetComicsPage:
 
                 soup = BeautifulSoup(await response.text(), 'html.parser')
 
-            except ClientError:
+            except (ClientError, AsyncTimeoutError):
                 raise EnqueuingDownloadFailure(
                     EnqueuingDownloadFailureReason.WEBPAGE_BROKEN
                 )
@@ -764,3 +856,39 @@ class GetComicsPage:
         )
 
         return result
+
+    async def create_retry_download(
+        self,
+        web_sub_title: Union[str, None],
+        volume_id: int,
+        issue_id: Union[int, None],
+        forced_match: bool,
+        skip_links: Container[str]
+    ) -> Download:
+        """After a download from this page failed, get the same download
+        from one of the other links (mirror or service) on the page.
+
+        Args:
+            web_sub_title (Union[str, None]): The sub title of the download
+                group that failed.
+            volume_id (int): The ID of the volume of the download.
+            issue_id (Union[int, None]): The ID of the issue of the download.
+            forced_match (bool): The download was forced.
+            skip_links (Container[str]): Links that already failed.
+
+        Raises:
+            EnqueuingDownloadFailure: No other working link was found.
+
+        Returns:
+            Download: The new download.
+        """
+        return await _retry_download_group(
+            self.download_groups,
+            web_sub_title,
+            self.link,
+            self.title,
+            volume_id,
+            issue_id,
+            forced_match,
+            skip_links
+        )

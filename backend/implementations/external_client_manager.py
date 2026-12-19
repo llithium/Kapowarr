@@ -125,10 +125,16 @@ class BaseExternalClient(ExternalDownloadClient):
                     raise InvalidKeyValue(key.value, data[key.value])
                 filtered_data[key.value] = data[key.value]
 
-            elif key in self.required_tokens:
+            elif key == ECF.TITLE:
                 if not isinstance(data[key.value], str):
                     raise InvalidKeyValue(key.value, data[key.value])
                 filtered_data[key.value] = data[key.value]
+
+            elif key in self.required_tokens:
+                # Credentials are optional, e.g. a client without a login
+                if not isinstance(data[key.value], (str, type(None))):
+                    raise InvalidKeyValue(key.value, data[key.value])
+                filtered_data[key.value] = data[key.value] or None
 
             else:
                 filtered_data[key.value] = None

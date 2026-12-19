@@ -37,9 +37,7 @@ const SearchEls = {
 		title: document.querySelector('#add-window h2'),
 		cover: document.querySelector('#add-cover'),
 		cv_input: document.querySelector('#comicvine-input'),
-		monitor_volume_input: document.querySelector('#monitor-volume-input'),
-		monitor_issues_input: document.querySelector('#monitor-issues-input'),
-		monitoring_scheme: document.querySelector('#monitoring-scheme-input'),
+		auto_download_input: document.querySelector('#auto-download-input'),
 		root_folder_input: document.querySelector('#rootfolder-input'),
 		volume_folder_input: document.querySelector('#volumefolder-input'),
         special_state_input: document.querySelector('#specialoverride-input'),
@@ -448,9 +446,7 @@ function showAddWindow(comicvine_id, api_key) {
 	SearchEls.panel.cv_link.classList.toggle('hidden', !volume_data.site_url);
     SearchEls.window.special_state_input.value = "auto";
 
-	SearchEls.window.monitor_volume_input.value = 'false';
-	SearchEls.window.monitor_issues_input.value = 'false';
-	SearchEls.window.monitoring_scheme.value = 'none';
+	SearchEls.window.auto_download_input.value = 'off';
 	SearchEls.window.auto_search_input.checked = false;
 
 	// The suggested folder follows the naming settings
@@ -483,9 +479,7 @@ function addVolume() {
 	const data = {
 		'comicvine_id': parseInt(SearchEls.window.cv_input.value),
 		'root_folder_id': parseInt(SearchEls.window.root_folder_input.value),
-		'monitor': SearchEls.window.monitor_volume_input.value === "true",
-		'monitoring_scheme': SearchEls.window.monitoring_scheme.value,
-		'monitor_new_issues': SearchEls.window.monitor_issues_input.value === "true",
+		'auto_download': SearchEls.window.auto_download_input.value,
 		'volume_folder': '',
         'special_version': SearchEls.window.special_state_input.value || null,
 		'auto_search': SearchEls.window.auto_search_input.checked

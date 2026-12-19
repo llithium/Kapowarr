@@ -478,6 +478,24 @@ class MonitorScheme(BaseEnum):
     NONE = "none"
 
 
+class AutoDownloadMode(BaseEnum):
+    """What Kapowarr downloads for a series on its own (RSS sync and Search
+    All). One setting that replaces lining up the series' monitored flag,
+    the monitor-new-issues flag and the monitored flag of every issue."""
+
+    OFF = "off"
+    "Nothing. Auto download and Find links still work when clicked."
+
+    NEW = "new"
+    "Only issues that come out from now on."
+
+    MISSING = "missing"
+    "Every issue without a file, including new ones."
+
+    CUSTOM = "custom"
+    "Only the issues that are marked as wanted."
+
+
 class CredentialSource(BaseEnum):
     MEGA = "mega"
     PIXELDRAIN = "pixeldrain"
@@ -993,12 +1011,16 @@ class QueryKeys:
     volume_number: int
     special_version: SpecialVersion
     issue_number: Union[str, None]
+    issue_year: Union[int, None] = None
+    "The release year of the issue being searched for, if known"
 
 
 @dataclass
 class QueryResult:
     results: List[SearchResultData]
     next_page_available: bool
+    failed: bool = False
+    "The site couldn't be reached, as opposed to finding nothing"
 
 
 @dataclass

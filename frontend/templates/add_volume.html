@@ -133,23 +133,13 @@
 					</div>
 					<details class="ap-section ap-fold download-ui">
 						<summary>Downloads</summary>
-						<label for="monitor-volume-input">Monitor series</label>
-						<select id="monitor-volume-input">
-							<option value="true">Yes</option>
-							<option value="false" selected>No</option>
+						<label for="auto-download-input">Automatic downloads</label>
+						<select id="auto-download-input">
+							<option value="off" selected>Off</option>
+							<option value="new">New issues only</option>
+							<option value="missing">Missing and new issues</option>
 						</select>
-						<label for="monitor-issues-input">Monitor new issues</label>
-						<select id="monitor-issues-input">
-							<option value="true">Yes</option>
-							<option value="false" selected>No</option>
-						</select>
-						<p class="ap-hint">When new issues come out, monitor them automatically.</p>
-						<label for="monitoring-scheme-input">Monitor existing issues</label>
-						<select id="monitoring-scheme-input">
-							<option value="all">All</option>
-							<option value="missing">Missing</option>
-							<option value="none" selected>None</option>
-						</select>
+						<p class="ap-hint">What Kapowarr downloads for this series by itself. You can pick single issues later on the series page.</p>
 						<label class="ap-check" for="auto-search-input">
 							<input type="checkbox" id="auto-search-input">
 							Search for missing issues after adding

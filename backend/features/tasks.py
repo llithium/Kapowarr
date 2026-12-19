@@ -100,7 +100,10 @@ class AutoSearchIssue(Task):
         WebSocket().emit(TaskStatusEvent(self.message))
 
         # Get search results and download them
-        results = auto_search(self._volume_id, self._issue_id)
+        # Started by the user, so search even if the issue is unmonitored.
+        results = auto_search(
+            self._volume_id, self._issue_id, respect_monitoring=False
+        )
         if results:
             return [
                 (result['link'], self._volume_id, self._issue_id)
@@ -252,7 +255,9 @@ class AutoSearchVolume(Task):
         WebSocket().emit(TaskStatusEvent(self.message))
 
         # Get search results and download them
-        results = auto_search(self._volume_id)
+        # Started by the user (or when adding a volume with "search" on),
+        # so search even if the volume is unmonitored.
+        results = auto_search(self._volume_id, respect_monitoring=False)
         if results:
             return [
                 (result['link'], self._volume_id, None)

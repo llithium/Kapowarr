@@ -21,8 +21,9 @@ from backend.base.definitions import (BlocklistReason, BlocklistReasonID,
                                       IndexerClientField,
                                       InvalidDatabaseReason, KapowarrException,
                                       LibraryFilter, LibrarySorting,
-                                      MonitorScheme, SpecialVersion, StartType,
-                                      StatusType, VolumeData)
+                                      AutoDownloadMode, MonitorScheme,
+                                      SpecialVersion, StartType, StatusType,
+                                      VolumeData)
 from backend.base.files import open_folder_in_file_manager
 from backend.base.helpers import hash_credential
 from backend.base.logging import LOGGER, get_log_file_contents
@@ -54,6 +55,7 @@ from backend.implementations.naming import (generate_volume_folder_name,
                                             preview_mass_rename)
 from backend.implementations.remote_mapping import RemoteMappings
 from backend.implementations.root_folders import RootFolders
+from backend.implementations.tagging_folder import clear_awaiting_tagging
 from backend.implementations.volumes import Library, delete_issue_file
 from backend.internals.db import DBConnection
 from backend.internals.db_backup_import import (create_database_copy,
@@ -1075,6 +1077,14 @@ def api_volumes():
         if not isinstance(monitor_new_issues, bool):
             raise InvalidKeyValue('monitor_new_issues', monitor_new_issues)
 
+        auto_download = None
+        if data.get('auto_download') is not None:
+            try:
+                auto_download = AutoDownloadMode(data['auto_download'])
+            except ValueError:
+                raise InvalidKeyValue('auto_download', data['auto_download'])
+            monitor = auto_download != AutoDownloadMode.OFF
+
         volume_folder = data.get('volume_folder') or None
 
         auto_search = data.get('auto_search', False)
@@ -1100,6 +1110,8 @@ def api_volumes():
             sv,
             auto_search
         )
+        if auto_download is not None:
+            Library.get_volume(volume_id).set_auto_download(auto_download)
         volume_info = Library.get_volume(volume_id).get_public_data()
         return return_api(volume_info, code=201)
 
@@ -1148,8 +1160,21 @@ def api_volume(id: int):
         volume.update({
             k: v
             for k, v in edit_info.items()
-            if k not in ('root_folder', 'volume_folder', 'monitoring_scheme')
+            if k not in (
+                'root_folder', 'volume_folder', 'monitoring_scheme',
+                'auto_download'
+            )
         })
+
+        if 'auto_download' in edit_info:
+            try:
+                auto_download = AutoDownloadMode(edit_info['auto_download'])
+            except ValueError:
+                raise InvalidKeyValue(
+                    'auto_download', edit_info['auto_download']
+                )
+            volume.set_auto_download(auto_download)
+
         return return_api(None)
 
     elif request.method == 'DELETE':
@@ -1212,6 +1237,24 @@ def api_issues(id: int):
 
         result = issue.get_data()
         return return_api(result)
+
+
+@api.route('/volumes/<int:id>/tagging', methods=['DELETE'])
+@error_handler
+@auth
+def api_volume_clear_tagging(id: int):
+    Library.get_volume(id)
+    clear_awaiting_tagging(id)
+    return return_api({})
+
+
+@api.route('/issues/<int:id>/tagging', methods=['DELETE'])
+@error_handler
+@auth
+def api_issue_clear_tagging(id: int):
+    volume_id = Library.get_issue(id).get_data().volume_id
+    clear_awaiting_tagging(volume_id, id)
+    return return_api({})
 
 
 # region Manual File Match

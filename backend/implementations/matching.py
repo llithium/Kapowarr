@@ -14,7 +14,8 @@ from re import compile
 from typing import TYPE_CHECKING, Dict, List, Mapping, Tuple, Union
 
 from backend.base.definitions import IssueData, SpecialVersion, VolumeMetadata
-from backend.base.file_extraction import special_version_regex
+from backend.base.file_extraction import (refine_special_version,
+                                          special_version_regex)
 from backend.base.helpers import force_range, fully_normalise_string
 from backend.implementations.blocklist import blocklist_contains
 
@@ -351,6 +352,59 @@ def file_importing_filter(
     return is_match
 
 
+SINGLE_ISSUES_FOR_VAI = "Single issues, but this series is collected volumes"
+
+
+def is_single_issues_for_volume_as_issue(
+    volume_data: VolumeData,
+    raw_data: FilenameData
+) -> bool:
+    """Whether data extracted from a title (before
+    `refine_special_version()`) describes single issues (e.g. "#9" or
+    "#1-45") while the volume is volume-as-issue. The issues of such a volume
+    are collected volumes ("Volume Nine"), so issue #9 of the ongoing series
+    is not issue 9 of the volume.
+
+    Args:
+        volume_data (VolumeData): The data of the volume.
+        raw_data (FilenameData): The unrefined extracted data.
+
+    Returns:
+        bool: Whether it's single issues for a volume-as-issue volume.
+    """
+    return (
+        volume_data.special_version == SpecialVersion.VOLUME_AS_ISSUE
+        and raw_data['issue_number'] is not None
+        and raw_data['special_version'] in (None, SpecialVersion.NORMAL)
+        and not isinstance(raw_data['volume_number'], tuple)
+    )
+
+
+def match_search_result(
+    result: SearchResultData,
+    volume_data: VolumeData,
+    volume_issues: List[IssueData],
+    number_to_year: Mapping[float, Union[int, None]],
+    calculated_issue_number: Union[float, None] = None
+) -> Tuple[SearchResultData, SearchResultMatchData]:
+    """Refine the special version of a search result with the volume data and
+    check whether it matches. See `check_search_result_match()`.
+
+    Returns:
+        Tuple[SearchResultData, SearchResultMatchData]: The refined result
+        and whether it matches.
+    """
+    single_issues = is_single_issues_for_volume_as_issue(volume_data, result)
+    result = refine_special_version(volume_data, result)
+    match_result = check_search_result_match(
+        result, volume_data, volume_issues, number_to_year,
+        calculated_issue_number
+    )
+    if match_result['match'] and single_issues:
+        match_result = {'match': False, 'match_issue': SINGLE_ISSUES_FOR_VAI}
+    return result, match_result
+
+
 def download_group_filter(
     processed_desc: FilenameData,
     volume_data: VolumeData,
@@ -402,6 +456,9 @@ def download_group_filter(
         and matching_special_version
         and matching_volume_number
         and matching_year
+        and not is_single_issues_for_volume_as_issue(
+            volume_data, processed_desc
+        )
     )
 
     return is_match
@@ -497,6 +554,15 @@ def check_search_result_match(
                 return {
                     'match': False,
                     'match_issue': "Issue numbers don't match"
+                }
+
+        elif isinstance(issue_number, tuple):
+            # Issue search with a pack (e.g. #1-12). It's useful as long as
+            # the searched issue is in it. Exact issues still rank higher.
+            if not issue_number[0] <= calculated_issue_number <= issue_number[1]:
+                return {
+                    'match': False,
+                    'match_issue': "Issue isn't in this pack"
                 }
 
         elif issue_number != calculated_issue_number:

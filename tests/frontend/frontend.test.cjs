@@ -426,8 +426,9 @@ test('download events update retained data before either view exists', () => {
 });
 
 test('monitoring updates retained state with only the table rendered', async () => {
+	const sent = [];
 	const { element, run } = libraryContext({
-		sendAPI: async () => ({}),
+		sendAPI: async (method, url, key, params, body) => { sent.push(body); return {}; },
 		setIcon: (button, icon, label) => { button.textContent = label; },
 		icons: { monitored: 'yes', unmonitored: 'no' }
 	});
@@ -435,7 +436,8 @@ test('monitoring updates retained state with only the table rendered', async () 
 	run('libraryVolumes.set(1, {id: 1, monitored: true, issue_count: 3, issues_downloaded: 1})');
 	await run("new LibraryEntry(1, 'key').setMonitored(false)");
 	assert.equal(run('libraryVolumes.get(1).monitored'), false);
-	assert.equal(element('#table-library .vol-1 .table-monitored').textContent, 'Unmonitored');
+	assert.equal(JSON.stringify(sent.at(-1)), JSON.stringify({auto_download: 'off'}));
+	assert.match(element('#table-library .vol-1 .table-monitored').textContent, /Automatic downloads are off/);
 	assert.equal(element('#table-library .vol-1 .table-prog-bar').style.backgroundColor, 'var(--error-color)');
 });
 
@@ -882,4 +884,66 @@ test('modal falls back when a closed disclosure prevents focusing its original c
 	modal.trigger.focus = () => {};
 	modal.run('closeWindow()');
 	assert.equal(modal.document.activeElement, summary);
+});
+
+test('Links tab cards follow their download until it finishes', async () => {
+	const source = read('frontend/static/js/view_volume.js');
+	const slice = source.slice(source.indexOf('// Downloads started from the Links tab'), source.indexOf('function addManualSearch('))
+		.replace('const RETRY_GRACE_MS = 30 * 1000;', 'const RETRY_GRACE_MS = 5;');
+	const handlers = {};
+	const status = { textContent: '', error: false };
+	const button = { disabled: false, textContent: 'Download', classList: { contains: c => c === 'sp-link-download' } };
+	const entry = {
+		dataset: { link: 'https://getcomics.org/a' },
+		classList: { toggle() {} },
+		querySelector: () => status,
+		querySelectorAll: () => [button]
+	};
+	let reloads = 0;
+	const ctx = vm.createContext({
+		volume_id: 7,
+		seriesData: { awaiting_tagging: [] },
+		document: { querySelectorAll: () => [entry] },
+		setStatus: (el, text, error) => { el.textContent = text; el.error = error; },
+		convertSize: size => `${size} B`,
+		loadSeries: () => { reloads++; ctx.seriesData = { awaiting_tagging: [11] }; return Promise.resolve(); },
+		socket_ready: Promise.resolve({ on: (name, fn) => { handlers[name] = fn; } }),
+		setTimeout, clearTimeout
+	});
+	vm.runInContext(slice, ctx);
+	vm.runInContext("watchLinkDownloads('key')", ctx);
+	await new Promise(r => setTimeout(r, 0));
+
+	vm.runInContext("trackLinkDownloads('https://getcomics.org/a', [{id: 1}])", ctx);
+	assert.equal(status.textContent, 'Waiting in the queue…');
+	assert.equal(button.disabled, true);
+
+	handlers.queue_status({ id: 1, status: 'downloading', size: 100, progress: 42.5 });
+	assert.equal(status.textContent, 'Downloading… 42% of 100 B');
+
+	// Mirror fails, the retry from another mirror is picked up by page link
+	handlers.queue_status({ id: 1, status: 'failed', size: 100, progress: 0 });
+	handlers.queue_ended({ id: 1 });
+	handlers.queue_added({ id: 2, volume_id: 7, web_link: 'https://getcomics.org/a', status: 'queued' });
+	await new Promise(r => setTimeout(r, 20));
+	assert.equal(status.error, false);
+	assert.equal(status.textContent, 'Waiting in the queue…');
+
+	handlers.queue_status({ id: 2, status: 'importing', size: 100, progress: 100 });
+	handlers.queue_ended({ id: 2 });
+	await new Promise(r => setTimeout(r, 0));
+	assert.equal(reloads, 1);
+	assert.equal(status.textContent, 'Downloaded to the folder to tag.');
+	assert.equal(button.textContent, 'Downloaded');
+	assert.equal(button.disabled, true);
+
+	// A failure with no other mirror lets the user try again
+	vm.runInContext("trackLinkDownloads('https://getcomics.org/b', [{id: 3}])", ctx);
+	entry.dataset.link = 'https://getcomics.org/b';
+	handlers.queue_status({ id: 3, status: 'failed', size: 0, progress: 0 });
+	handlers.queue_ended({ id: 3 });
+	await new Promise(r => setTimeout(r, 20));
+	assert.equal(status.error, true);
+	assert.equal(button.textContent, 'Try again');
+	assert.equal(button.disabled, false);
 });

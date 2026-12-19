@@ -6,6 +6,7 @@ from logging import INFO
 from os import urandom
 from os.path import abspath, dirname, isdir, join, sep
 from secrets import token_bytes
+from time import time
 from typing import (TYPE_CHECKING, Any, Callable, Dict,
                     Mapping, Optional, get_type_hints)
 
@@ -138,6 +139,8 @@ class PublicSettingsValues:
         (s.value for s in GCDownloadSource._member_map_.values())
     ))
     download_folder: str = folder_path('temp_downloads')
+    tagging_folder: str = ''
+    "If set, finished downloads go here to be tagged instead of the library"
     concurrent_direct_downloads: int = 1
     failing_download_timeout: int = 0
     seeding_handling: SeedingHandling = SeedingHandling.COPY
@@ -176,6 +179,9 @@ class SettingsValues(PublicSettingsValues):
     """All settings including privates"""
     database_version: int = DatabaseMigrationHandler.latest_db_version()
     auth_salt: bytes = token_bytes()
+
+    last_rss_sync: int = round(time()) - 86400
+    "When the last RSS sync ran, so the next one only looks at newer posts"
 
     backup_host: str = '0.0.0.0'
     backup_port: int = 5656
@@ -505,6 +511,25 @@ class Settings(metaclass=Singleton):
                 RootFolders().get_folder_list()
             ):
                 raise InvalidKeyValue(key, value)
+
+        elif key == 'tagging_folder':
+            if value:
+                if not isinstance(value, str) or not isdir(value):
+                    raise FolderNotFound(value)
+
+                converted_value = uppercase_drive_letter(
+                    force_suffix(abspath(value))
+                )
+
+                # Finished downloads are moved out of the download folder,
+                # so the two can't overlap.
+                if are_folders_colliding(
+                    converted_value,
+                    (self.sv.download_folder,)
+                ):
+                    raise InvalidKeyValue(key, value)
+            else:
+                converted_value = ''
 
         elif key == 'concurrent_direct_downloads' and value <= 0:
             raise InvalidKeyValue(key, value)

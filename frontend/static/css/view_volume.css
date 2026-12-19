@@ -6,66 +6,6 @@
 }
 
 /*  */
-/* Find links window (downloads only) */
-/*  */
-#manual-search-window .window-content {
-	justify-content: flex-start;
-	overflow-x: auto;
-}
-
-#searching-message {
-	text-align: center;
-}
-
-#search-result-table {
-	min-width: 550px;
-}
-
-.search-entry {
-	transition: background-color 400ms linear;
-}
-
-.search-entry:hover {
-	background-color: var(--hover-color);
-}
-
-.search-entry > td {
-	border-top: 1px solid var(--border-color);
-}
-
-.match-column {
-	width: 4rem;
-}
-
-.match-column > img {
-	width: 18px;
-}
-
-.search-entry > td:nth-child(2) {
-	width: 100%;
-}
-
-.source-column {
-	width: 6rem;
-}
-
-.size-column {
-	text-wrap-mode: nowrap;
-}
-
-.search-action-column {
-	width: 9rem;
-	display: flex;
-	gap: .1rem;
-	flex-wrap: wrap;
-}
-
-.search-action-column > button {
-	width: 2rem;
-	padding: .40rem;
-}
-
-/*  */
 /* Series page */
 /*  */
 main.series-page {
@@ -240,6 +180,7 @@ main.series-page .sp-monitor.on {
 main.series-page .sp-monitor svg {
 	width: 14px;
 	height: 14px;
+	fill: currentColor;
 }
 
 main.series-page .sp-about summary {
@@ -363,6 +304,11 @@ main.series-page .issues-table .issue-monitored {
 	padding-right: 0;
 }
 
+/* The bookmarks only matter when the series downloads picked issues */
+main.series-page:not(.picking-issues) .issues-table .issue-monitored {
+	display: none;
+}
+
 main.series-page .issue-monitored button {
 	width: 26px;
 	height: 26px;
@@ -380,6 +326,15 @@ main.series-page .issue-monitored button:hover {
 main.series-page .issue-monitored svg {
 	width: 14px;
 	height: 14px;
+	fill: currentColor;
+}
+
+main.series-page .issue-monitored button {
+	color: var(--text-color);
+}
+
+main.series-page .issue-monitored button[data-monitored="true"] {
+	color: var(--action-color);
 }
 
 main.series-page .issues-table .issue-number {
@@ -424,6 +379,16 @@ main.series-page .issue-status.success .issue-status-label {
 main.series-page .issue-status.error .issue-status-label {
 	background: color-mix(in srgb, var(--error-color) 12%, transparent);
 	color: var(--error-color);
+}
+
+main.series-page .issue-status.to-tag .issue-status-label {
+	background: color-mix(in srgb, var(--warn-color) 15%, transparent);
+	color: var(--warn-color);
+}
+
+main.series-page .issue-status.wanted .issue-status-label {
+	background: color-mix(in srgb, var(--action-color) 13%, transparent);
+	color: var(--action-color);
 }
 
 .organizer-mode main.series-page .issue-status.error .issue-status-label {
@@ -843,4 +808,196 @@ main.series-page #issue-info-desc {
 	main.series-page .sp-panel {
 		transition: none;
 	}
+}
+
+/*  */
+/* Links tab (Find links) */
+/*  */
+main.series-page .sp-links-head {
+	gap: 10px;
+}
+
+main.series-page .sp-links-status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--dimmed-text-color);
+	font-size: .85rem;
+}
+
+main.series-page .sp-links-status.error {
+	color: var(--error-color);
+	font-weight: 600;
+}
+
+main.series-page .sp-links-spinner {
+	display: none;
+	width: 16px;
+	height: 16px;
+}
+
+main.series-page .sp-links-status.busy .sp-links-spinner {
+	display: block;
+}
+
+main.series-page .sp-links-tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+main.series-page .sp-links {
+	margin: 0;
+	padding: 4px 0 16px;
+	list-style: none;
+	display: grid;
+	gap: 8px;
+}
+
+main.series-page .sp-links:empty {
+	display: none;
+}
+
+main.series-page .sp-link-entry {
+	display: grid;
+	gap: 4px;
+	padding: 10px 12px;
+	border: 1px solid var(--border-color);
+	border-radius: var(--radius, 8px);
+	background: var(--foreground-color);
+}
+
+main.series-page .sp-link-entry.no-match {
+	background: transparent;
+	border-style: dashed;
+}
+
+main.series-page .sp-link-title {
+	color: var(--text-color);
+	font-size: .85rem;
+	font-weight: 600;
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+	text-decoration: none;
+}
+
+main.series-page .sp-link-title:hover {
+	color: var(--action-color);
+	text-decoration: underline;
+}
+
+main.series-page .sp-link-meta {
+	color: var(--dimmed-text-color);
+	font-size: .75rem;
+}
+
+main.series-page .sp-link-why {
+	color: var(--warn-color);
+	font-size: .75rem;
+	font-weight: 600;
+}
+
+main.series-page .sp-link-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 14px;
+	margin-top: 4px;
+}
+
+main.series-page .sp-link-actions :is(.primary-action, .secondary-action) {
+	min-height: 30px;
+	padding: 4px 12px;
+	font-size: .8rem;
+}
+
+main.series-page .sp-link-actions .sp-link-block {
+	color: var(--dimmed-text-color);
+}
+
+main.series-page .sp-link-actions button:disabled {
+	opacity: .6;
+	cursor: default;
+}
+
+main.series-page .sp-links-empty {
+	padding: 8px 0 16px;
+}
+
+/*  */
+/* Automatic downloads */
+/*  */
+main.series-page .sp-auto-options {
+	display: grid;
+	gap: 6px;
+}
+
+main.series-page .sp-section label.sp-auto-option {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 10px;
+	align-items: start;
+	margin: 0;
+	padding: 9px 12px;
+	border: 1px solid var(--border-color);
+	border-radius: var(--radius, 8px);
+	background: var(--foreground-color);
+	font-weight: 400;
+	cursor: pointer;
+}
+
+main.series-page label.sp-auto-option:has(input:checked) {
+	border-color: var(--action-color);
+	background: color-mix(in srgb, var(--action-color) 7%, var(--foreground-color));
+}
+
+main.series-page label.sp-auto-option:has(input:focus-visible) {
+	outline: 2px solid var(--focus-color);
+	outline-offset: 1px;
+}
+
+main.series-page .sp-auto-option input {
+	margin-top: 3px;
+	accent-color: var(--action-color);
+}
+
+main.series-page .sp-auto-option span {
+	display: grid;
+	gap: 2px;
+}
+
+main.series-page .sp-auto-option strong {
+	font-size: .85rem;
+	font-weight: 600;
+}
+
+main.series-page .sp-auto-option small {
+	color: var(--dimmed-text-color);
+	font-size: .75rem;
+	line-height: 1.4;
+}
+
+main.series-page .sp-auto-summary {
+	margin-top: 4px;
+	font-size: .82rem;
+	line-height: 1.45;
+}
+
+main.series-page .sp-to-tag {
+	margin-top: 10px;
+	padding: 10px 12px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--warn-color) 12%, transparent);
+	font-size: .82rem;
+	line-height: 1.45;
+}
+
+main.series-page .sp-to-tag p {
+	margin: 0 0 4px;
+}
+
+main.series-page #sp-clear-tag {
+	margin-top: 6px;
 }

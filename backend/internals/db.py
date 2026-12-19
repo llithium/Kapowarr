@@ -406,6 +406,21 @@ CREATE TABLE IF NOT EXISTS volumes(
 );
 CREATE INDEX IF NOT EXISTS volumes_comicvine_id_index
     ON volumes(comicvine_id);
+CREATE TABLE IF NOT EXISTS volume_auto_download(
+    volume_id INTEGER PRIMARY KEY,
+    mode VARCHAR(10) NOT NULL,
+
+    FOREIGN KEY (volume_id) REFERENCES volumes(id)
+        ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS issues_awaiting_tagging(
+    issue_id INTEGER PRIMARY KEY,
+    filepath TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+
+    FOREIGN KEY (issue_id) REFERENCES issues(id)
+        ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS volumes_covers(
     volume_id INTEGER UNIQUE NOT NULL,
     cover BLOB,

@@ -22,6 +22,8 @@ from backend.implementations.download_clients.Torrent import TorrentDownload
 from backend.implementations.file_matching import scan_files
 from backend.implementations.file_processing import mass_process_files
 from backend.implementations.naming import mass_rename
+from backend.implementations.tagging_folder import (mark_awaiting_tagging,
+                                                    place_in_tagging_folder)
 from backend.implementations.volumes import Volume
 from backend.internals.db import commit, get_db
 from backend.internals.db_models import FilesDB
@@ -207,6 +209,43 @@ def _process_torrent_folder(download: TorrentDownload, folder: str) -> None:
     return
 
 
+# region Tagging folder
+def tagging_folder() -> str:
+    "The folder that finished downloads go to for tagging, or '' if off"
+    return Settings().sv.tagging_folder
+
+
+def _to_tagging_folder(download: Download, copy: bool) -> None:
+    folder = tagging_folder()
+    placed = place_in_tagging_folder(download.files, folder, copy=copy)
+    if not placed:
+        return
+
+    download.files = placed
+    mark_awaiting_tagging(
+        download.volume_id,
+        download.covered_issues,
+        placed[0]
+    )
+    commit()
+    return
+
+
+def move_to_tagging_folder(download: Download) -> None:
+    """Move the finished download into the tagging folder instead of the
+    volume folder. It's added to the library later, once it's tagged."""
+    _to_tagging_folder(download, copy=False)
+    return
+
+
+def copy_to_tagging_folder(download: TorrentDownload) -> None:
+    """Copy a seeding torrent into the tagging folder, and point the
+    download at the copy (undone by `reset_file_link`)."""
+    download._original_files = download.files
+    _to_tagging_folder(download, copy=True)
+    return
+
+
 # region Extras
 def delete_file(download: Download) -> None:
     "Delete file from download folder"
@@ -275,7 +314,18 @@ class PostProcessor:
         set_file_properties
     ]
 
+    actions_success_tagging = [
+        remove_from_queue,
+        add_to_history,
+        rename_with_proper_extension,
+        move_to_tagging_folder
+    ]
+    "Instead of actions_success when finished downloads go to be tagged"
+
     actions_seeding = []
+
+    actions_seeding_tagging = []
+    "Instead of actions_seeding when finished downloads go to be tagged"
 
     actions_canceled = [
         delete_file,
@@ -308,13 +358,23 @@ class PostProcessor:
     @classmethod
     def success(cls, download) -> None:
         LOGGER.info(f'Postprocessing of successful download: {download.id}')
-        cls._run_actions(cls.actions_success, download)
+        cls._run_actions(
+            cls.actions_success_tagging
+            if tagging_folder() else
+            cls.actions_success,
+            download
+        )
         return
 
     @classmethod
     def seeding(cls, download) -> None:
         LOGGER.info(f'Postprocessing of seeding download: {download.id}')
-        cls._run_actions(cls.actions_seeding, download)
+        cls._run_actions(
+            cls.actions_seeding_tagging
+            if tagging_folder() else
+            cls.actions_seeding,
+            download
+        )
         return
 
     @classmethod
@@ -353,6 +413,12 @@ class PostProcessorTorrentsComplete(PostProcessor):
         set_file_properties
     ]
 
+    actions_success_tagging = [
+        remove_from_queue,
+        add_to_history,
+        move_to_tagging_folder
+    ]
+
 
 class PostProcessorTorrentsCopy(PostProcessor):
     actions_success = [
@@ -365,5 +431,13 @@ class PostProcessorTorrentsCopy(PostProcessor):
         copy_file_torrent,
         convert_file,
         set_file_properties,
+        reset_file_link
+    ]
+
+    actions_success_tagging = actions_success
+
+    actions_seeding_tagging = [
+        add_to_history,
+        copy_to_tagging_folder,
         reset_file_link
     ]

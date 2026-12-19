@@ -2,11 +2,9 @@
 {% from "base.html" import icon_button, window, loading_window %}
 {% block title %}Series{% endblock %}
 {% block css %}
-	<link rel="stylesheet" href="{{ url_for('static', filename='css/window.css') }}">
 	<link rel="stylesheet" href="{{ url_for('static', filename='css/view_volume.css') }}">
 {% endblock %}
 {% block js %}
-	<script src="{{ url_for('static', filename='js/window.js') }}" defer></script>
 	<script src="{{ url_for('static', filename='js/view_volume.js') }}" defer></script>
 {% endblock %}
 
@@ -26,41 +24,8 @@
 			<span class="issue-busy" aria-hidden="true"><img src="" alt=""></span>
 		</td>
 	</tr>
-	<tr class="search-entry">
-		<td class="match-column" title="">
-			<img src="" alt="">
-		</td>
-		<td>
-			<a href="" target="_blank"></a>
-		</td>
-		<td class="source-column"></td>
-		<td class="size-column"></td>
-		<td class="search-action-column action-list" aria-label="Actions">
-			{{ icon_button('', "Download", "download.svg") }}
-			{{ icon_button('', "Force Download", "manual_search.svg") }}
-			{{ icon_button('', "Add to blocklist", "blocklist.svg") }}
-		</td>
-	</tr>
 {% endblock pre_build_rows %}
 
-{% block windows %}
-	{% set manual_search_content %}
-		<p id="searching-message">Searching...</p>
-		<table id="search-result-table" class="icon-text-color">
-			<thead>
-				<tr>
-					<th class="match-column">Match</th>
-					<th>Title</th>
-					<th class="source-column">Source</th>
-					<th class="size-column">Size</th>
-					<th class="search-action-column">Action</th>
-				</tr>
-			</thead>
-			<tbody></tbody>
-		</table>
-	{% endset %}
-	{{ window(True, "manual-search-window", "Find links", manual_search_content, '') }}
-{% endblock windows %}
 
 {% block main %}
 <div class="loading-container">
@@ -76,10 +41,10 @@
 						<button type="button" id="refresh-button" class="sp-tool" title="Refresh from Comic Vine and rescan the folder">
 							<img src="{{url_base}}/static/img/refresh.svg" alt=""><span>Refresh &amp; scan</span>
 						</button>
-						<button type="button" id="autosearch-button" class="sp-tool download-ui" title="Search for monitored missing issues and queue matching downloads">
+						<button type="button" id="autosearch-button" class="sp-tool download-ui" title="Search for every missing issue and queue the best matches">
 							<img src="{{url_base}}/static/img/search.svg" alt=""><span>Auto download</span>
 						</button>
-						<button type="button" id="manualsearch-button" class="sp-tool download-ui" title="Show matching download links so you can choose one">
+						<button type="button" id="manualsearch-button" class="sp-tool download-ui" title="Look up download links for the missing issues and pick one yourself">
 							<img src="{{url_base}}/static/img/manual_search.svg" alt=""><span>Find links</span>
 						</button>
 						<button type="button" id="open-editor" class="sp-tool sp-editor-toggle">
@@ -121,7 +86,7 @@
 					<table class="issues-table" aria-label="Issue list">
 						<thead>
 							<tr>
-								<th class="issue-monitored download-ui" aria-label="Monitored"></th>
+								<th class="issue-monitored download-ui" aria-label="Wanted"></th>
 								<th class="issue-number">#</th>
 								<th class="issue-title">Title</th>
 								<th class="issue-date">Released</th>
@@ -139,6 +104,7 @@
 					<div class="sp-tabs" role="tablist">
 						<button type="button" role="tab" id="tab-series" aria-selected="true" aria-controls="panel-series">Series</button>
 						<button type="button" role="tab" id="tab-issue" aria-selected="false" aria-controls="panel-issue" class="hidden"></button>
+						<button type="button" role="tab" id="tab-links" aria-selected="false" aria-controls="panel-links" class="hidden">Links</button>
 					</div>
 					<button type="button" id="close-panel" class="sp-link sp-panel-close">Close</button>
 				</div>
@@ -168,6 +134,34 @@
 						</div>
 						<p id="sp-form-status" class="sp-status" role="status"></p>
 					</form>
+
+					<section class="sp-section download-ui" id="sp-auto" aria-labelledby="sp-auto-title">
+						<h3 id="sp-auto-title">Automatic downloads</h3>
+						<div class="sp-auto-options" role="radiogroup" aria-labelledby="sp-auto-title">
+							<label class="sp-auto-option">
+								<input type="radio" name="auto-download" value="off">
+								<span><strong>Off</strong><small>Only downloads when you click Auto download or Find links.</small></span>
+							</label>
+							<label class="sp-auto-option">
+								<input type="radio" name="auto-download" value="new">
+								<span><strong>New issues only</strong><small>Downloads issues that come out from now on.</small></span>
+							</label>
+							<label class="sp-auto-option">
+								<input type="radio" name="auto-download" value="missing">
+								<span><strong>Missing and new issues</strong><small>Downloads every issue you don't have yet, and new ones.</small></span>
+							</label>
+							<label class="sp-auto-option">
+								<input type="radio" name="auto-download" value="custom">
+								<span><strong>Pick issues</strong><small>Downloads only the issues you mark in the issue list.</small></span>
+							</label>
+						</div>
+						<label class="sp-check hidden" id="sp-auto-new" for="monitor-issues-input">
+							<input type="checkbox" id="monitor-issues-input"><span>Mark new issues as wanted when they come out</span>
+						</label>
+						<p id="sp-auto-summary" class="sp-auto-summary"></p>
+						<button type="button" id="sp-clear-tag" class="sp-link hidden">Clear "To tag" for all issues</button>
+						<p id="sp-auto-status" class="sp-status" role="status"></p>
+					</section>
 
 					<section class="sp-section" aria-labelledby="sp-naming-title">
 						<h3 id="sp-naming-title">File names</h3>
@@ -205,25 +199,6 @@
 						<ul id="other-files" class="sp-files"></ul>
 					</section>
 
-					<details class="sp-section sp-fold download-ui">
-						<summary><span>Downloads</span><span id="downloads-state" class="sp-fold-state"></span></summary>
-						<label class="sp-check" for="monitored-input">
-							<input type="checkbox" id="monitored-input"><span>Monitor this series</span>
-						</label>
-						<label class="sp-check" for="monitor-issues-input">
-							<input type="checkbox" id="monitor-issues-input"><span>Monitor new issues when they come out</span>
-						</label>
-						<label for="monitoring-scheme-input">Monitor which existing issues</label>
-						<div class="sp-inline">
-							<select id="monitoring-scheme-input">
-								<option value="all">All</option>
-								<option value="missing">Missing</option>
-								<option value="none">None</option>
-							</select>
-							<button type="button" id="apply-scheme" class="secondary-action">Apply</button>
-						</div>
-					</details>
-
 					<details class="sp-section sp-fold sp-danger" id="sp-remove">
 						<summary><span>Remove from library</span></summary>
 						<label class="sp-check" for="delete-folder-input">
@@ -238,6 +213,10 @@
 					<div class="sp-section sp-issue-head">
 						<h3 id="issue-info-title" class="sp-issue-title"></h3>
 						<p id="issue-info-meta" class="sp-meta"></p>
+						<div id="issue-to-tag" class="sp-to-tag hidden">
+							<p>Downloaded to your folder to tag. Automatic downloads skip it until it's imported.</p>
+							<button type="button" id="issue-clear-tag" class="sp-link">Clear "To tag"</button>
+						</div>
 						<div class="sp-actions download-ui">
 							<button type="button" id="issue-autosearch" class="secondary-action"><img src="{{url_base}}/static/img/search.svg" alt=""><span>Auto download</span></button>
 							<button type="button" id="issue-manualsearch" class="secondary-action"><img src="{{url_base}}/static/img/manual_search.svg" alt=""><span>Find links</span></button>
@@ -259,6 +238,25 @@
 						</div>
 						<p id="issue-status-line" class="sp-status" role="status"></p>
 					</section>
+				</div>
+
+				<div id="panel-links" role="tabpanel" aria-labelledby="tab-links" class="hidden">
+					<div class="sp-section sp-links-head">
+						<h3 id="links-title" class="sp-issue-title"></h3>
+						<p id="links-status" class="sp-links-status" role="status">
+							<img class="sp-links-spinner spinning" src="{{url_base}}/static/img/loading.svg" alt="">
+							<span id="links-status-text"></span>
+						</p>
+						<div class="sp-links-tools">
+							<div class="sp-filter sp-links-filter" role="group" aria-label="Show links">
+								<button type="button" data-links-filter="match" aria-pressed="true">Matches</button>
+								<button type="button" data-links-filter="all" aria-pressed="false">All results</button>
+							</div>
+							<button type="button" id="links-again" class="secondary-action">Search again</button>
+						</div>
+					</div>
+					<ul id="links-list" class="sp-links" aria-label="Download links"></ul>
+					<p id="links-empty" class="sp-note sp-links-empty hidden"></p>
 				</div>
 			</aside>
 		</div>

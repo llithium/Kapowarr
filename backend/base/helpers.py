@@ -979,7 +979,7 @@ class Session(RSession):
     ):
         ua, cf_cookie = self.fs.get_ua_cookies(url)
         self.headers.update({"User-Agent": ua})
-        self.cookies.update({"cf_clearance": cf_cookie})
+        self.cookies.update(cf_cookie)
 
         result = super().request(
             method, url, params, data, headers,
@@ -1047,7 +1047,7 @@ class AsyncSession(ClientSession):
 
         ua, cf_cookie = self.fs.get_ua_cookies(url)
         self.headers.update({"User-Agent": ua})
-        self.cookie_jar.update_cookies({"cf_clearance": cf_cookie})
+        self.cookie_jar.update_cookies(cf_cookie)
 
         for round in range(1, Constants.TOTAL_RETRIES + 1):
             try:

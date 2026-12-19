@@ -1,3 +1,12 @@
+// External clients are grouped by download type; torrent clients are type 2
+// (DownloadType.TORRENT on the server).
+const TORRENT_TYPE = 2;
+
+function torrentClientOptions(api_key) {
+	return fetchAPI('/externalclients/options', api_key)
+		.then(json => json.result[TORRENT_TYPE] || {});
+}
+
 function createUsernameInput(id) {
 	const username_row = document.createElement('tr');
 	const username_header = document.createElement('th');
@@ -64,9 +73,10 @@ function loadEditTorrent(api_key, id) {
 	.then(client_data => {
 		const client_type = client_data.result.client_type;
 		form.dataset.type = client_type;
-		fetchAPI('/externalclients/options', api_key)
+		form.dataset.enabled = String(client_data.result.enabled !== false);
+		torrentClientOptions(api_key)
 		.then(options => {
-			const client_options = options.result[client_type];
+			const client_options = options[client_type] || client_data.result.required_tokens || [];
 
 			form.querySelector('#edit-title-input').value =
 				client_data.result.title || '';
@@ -110,6 +120,7 @@ function saveEditTorrent() {
 			const form = document.querySelector('#edit-torrent-form tbody');
 			const id = form.dataset.id;
 			const data = {
+				enabled: form.dataset.enabled !== 'false',
 				title: form.querySelector('#edit-title-input').value,
 				base_url: form.querySelector('#edit-baseurl-input').value,
 				username: form.querySelector('#edit-username-input')?.value || null,
@@ -149,6 +160,7 @@ async function testEditTorrent(api_key) {
 	const test_button = document.querySelector('#test-torrent-edit');
 	test_button.classList.remove('show-success', 'show-fail');
 	const data = {
+		download_type: TORRENT_TYPE,
 		client_type: form.dataset.type,
 		base_url: form.querySelector('#edit-baseurl-input').value,
 		username: form.querySelector('#edit-username-input')?.value || null,
@@ -192,10 +204,11 @@ function loadTorrentList(api_key) {
 	const table = document.querySelector('#choose-torrent-list');
 	table.innerHTML = '';
 
-	fetchAPI('/externalclients/options', api_key)
-	.then(json => {
-		Object.keys(json.result).forEach(c => {
+	torrentClientOptions(api_key)
+	.then(options => {
+		Object.keys(options).sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base"})).forEach(c => {
 			const entry = document.createElement('button');
+			entry.type = 'button';
 			entry.innerText = c;
 			entry.onclick = e => loadAddTorrent(api_key, c);
 			table.appendChild(entry);
@@ -217,9 +230,9 @@ function loadAddTorrent(api_key, client_type) {
 		'#add-title-input, #add-baseurl-input'
 	).forEach(el => el.value = '');
 
-	fetchAPI('/externalclients/options', api_key)
-	.then(json => {
-		const client_options = json.result[client_type];
+	torrentClientOptions(api_key)
+	.then(options => {
+		const client_options = options[client_type] || [];
 
 		if (client_options.includes('username'))
 			form.appendChild(createUsernameInput('add-username-input'));
@@ -243,7 +256,9 @@ function saveAddTorrent() {
 
 			const form = document.querySelector('#add-torrent-form tbody');
 			const data = {
+				download_type: TORRENT_TYPE,
 				client_type: form.dataset.type,
+				enabled: true,
 				title: form.querySelector('#add-title-input').value,
 				base_url: form.querySelector('#add-baseurl-input').value,
 				username: form.querySelector('#add-username-input')?.value || null,
@@ -278,6 +293,7 @@ async function testAddTorrent(api_key) {
 	const test_button = document.querySelector('#test-torrent-add');
 	test_button.classList.remove('show-success', 'show-fail');
 	const data = {
+		download_type: TORRENT_TYPE,
 		client_type: form.dataset.type,
 		base_url: form.querySelector('#add-baseurl-input').value,
 		username: form.querySelector('#add-username-input')?.value || null,
