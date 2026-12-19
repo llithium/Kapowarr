@@ -86,7 +86,7 @@
 					<table class="issues-table" aria-label="Issue list">
 						<thead>
 							<tr>
-								<th class="issue-monitored download-ui" aria-label="Monitored"></th>
+								<th class="issue-monitored download-ui" aria-label="Wanted"></th>
 								<th class="issue-number">#</th>
 								<th class="issue-title">Title</th>
 								<th class="issue-date">Released</th>
@@ -135,6 +135,33 @@
 						<p id="sp-form-status" class="sp-status" role="status"></p>
 					</form>
 
+					<section class="sp-section download-ui" id="sp-auto" aria-labelledby="sp-auto-title">
+						<h3 id="sp-auto-title">Automatic downloads</h3>
+						<div class="sp-auto-options" role="radiogroup" aria-labelledby="sp-auto-title">
+							<label class="sp-auto-option">
+								<input type="radio" name="auto-download" value="off">
+								<span><strong>Off</strong><small>Only downloads when you click Auto download or Find links.</small></span>
+							</label>
+							<label class="sp-auto-option">
+								<input type="radio" name="auto-download" value="new">
+								<span><strong>New issues only</strong><small>Downloads issues that come out from now on.</small></span>
+							</label>
+							<label class="sp-auto-option">
+								<input type="radio" name="auto-download" value="missing">
+								<span><strong>Missing and new issues</strong><small>Downloads every issue you don't have yet, and new ones.</small></span>
+							</label>
+							<label class="sp-auto-option">
+								<input type="radio" name="auto-download" value="custom">
+								<span><strong>Pick issues</strong><small>Downloads only the issues you mark in the issue list.</small></span>
+							</label>
+						</div>
+						<label class="sp-check hidden" id="sp-auto-new" for="monitor-issues-input">
+							<input type="checkbox" id="monitor-issues-input"><span>Mark new issues as wanted when they come out</span>
+						</label>
+						<p id="sp-auto-summary" class="sp-auto-summary"></p>
+						<p id="sp-auto-status" class="sp-status" role="status"></p>
+					</section>
+
 					<section class="sp-section" aria-labelledby="sp-naming-title">
 						<h3 id="sp-naming-title">File names</h3>
 						<p id="rename-summary" class="sp-note"></p>
@@ -170,25 +197,6 @@
 						<p id="other-empty" class="sp-note">No covers or metadata files in this folder.</p>
 						<ul id="other-files" class="sp-files"></ul>
 					</section>
-
-					<details class="sp-section sp-fold download-ui">
-						<summary><span>Downloads</span><span id="downloads-state" class="sp-fold-state"></span></summary>
-						<label class="sp-check" for="monitored-input">
-							<input type="checkbox" id="monitored-input"><span>Monitor this series</span>
-						</label>
-						<label class="sp-check" for="monitor-issues-input">
-							<input type="checkbox" id="monitor-issues-input"><span>Monitor new issues when they come out</span>
-						</label>
-						<label for="monitoring-scheme-input">Monitor which existing issues</label>
-						<div class="sp-inline">
-							<select id="monitoring-scheme-input">
-								<option value="all">All</option>
-								<option value="missing">Missing</option>
-								<option value="none">None</option>
-							</select>
-							<button type="button" id="apply-scheme" class="secondary-action">Apply</button>
-						</div>
-					</details>
 
 					<details class="sp-section sp-fold sp-danger" id="sp-remove">
 						<summary><span>Remove from library</span></summary>

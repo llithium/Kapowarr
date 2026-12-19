@@ -14,8 +14,8 @@
 		<img class="list-img" src="" alt="" loading="lazy" decoding="async">
 		<h2 class="list-title" title=""></h2>
 		<p class="list-volume"></p>
-		<p class="list-monitored">Monitored</p>
-		<p class="list-unmonitored">Unmonitored</p>
+		<p class="list-monitored" title="Automatic downloads are on">Auto downloads</p>
+		<p class="list-unmonitored" title="Automatic downloads are off">Manual only</p>
 		<div class="list-prog-container">
 			<div class="list-prog-bar"></div>
 			<div class="list-prog-num"></div>
@@ -68,7 +68,7 @@
 			) }}
 			{{ icon_button(
 				"searchall-button",
-				"Search monitored volumes and queue matching downloads",
+				"Search every series with automatic downloads on and queue what it finds",
 				"search.svg",
 				"Auto download"
 			) }}
@@ -106,8 +106,8 @@
 						<option value="">All comics</option>
 						<option value="missing">Missing issues</option>
 						<option value="no_files">No files</option>
-						{% if not organizer_mode %}<option value="wanted">Wanted (monitored)</option>
-						<option value="monitored">Monitored</option>{% endif %}
+						{% if not organizer_mode %}<option value="wanted">Wanted issues</option>
+						<option value="monitored">Automatic downloads on</option>{% endif %}
 					</select>
 					<select id="view-button" aria-label="Change the view">
 						<option value="posters">Covers</option>
@@ -150,9 +150,9 @@
 							<div><dt>with files</dt><dd id="issue-download-count"></dd></div>
 							<div><dt>Files</dt><dd id="file-count"></dd></div>
 							<div><dt>Size</dt><dd id="total-file-size"></dd></div>
-							<div class="download-ui"><dt>Monitored</dt><dd id="volume-monitored-count"></dd></div>
+							<div class="download-ui"><dt>Auto downloading</dt><dd id="volume-monitored-count"></dd></div>
 							<div class="lb-visually-hidden"><dt>Series</dt><dd id="volume-count"></dd></div>
-							<div class="lb-visually-hidden"><dt>Unmonitored</dt><dd id="volume-unmonitored-count"></dd></div>
+							<div class="lb-visually-hidden"><dt>Not auto downloading</dt><dd id="volume-unmonitored-count"></dd></div>
 						</dl>
 					</section>
 					<p class="lb-select-hint">Click a cover to edit it. <kbd>Ctrl</kbd>/<kbd>⌘</kbd>-click adds, <kbd>Shift</kbd>-click selects a range, double-click opens.</p>
@@ -171,7 +171,7 @@
 								<th>Year</th>
 								<th>Volume</th>
 								<th>Progress</th>
-								<th class="download-ui">Monitored</th>
+								<th class="download-ui">Auto</th>
 							</tr>
 						</thead>
 						<tbody id="table-library"></tbody>
@@ -252,22 +252,19 @@
 				</section>
 
 				<details class="insp-section insp-fold download-ui" id="insp-downloads">
-					<summary><span>Downloads</span><span id="insp-downloads-state" class="insp-fold-state"></span></summary>
-					<div class="insp-actions">
-						<button type="button" class="secondary-action" data-insp-action="monitor">Monitor</button>
-						<button type="button" class="secondary-action" data-insp-action="unmonitor">Stop monitoring</button>
-					</div>
-					<label for="insp-scheme">Monitor which issues</label>
+					<summary><span>Automatic downloads</span><span id="insp-downloads-state" class="insp-fold-state"></span></summary>
+					<label for="insp-auto">What Kapowarr downloads by itself</label>
 					<div class="insp-inline">
-						<select id="insp-scheme">
-							<option value="all">All</option>
-							<option value="missing">Missing</option>
-							<option value="none">None</option>
+						<select id="insp-auto">
+							<option value="off">Off</option>
+							<option value="new">New issues only</option>
+							<option value="missing">Missing and new issues</option>
 						</select>
-						<button type="button" class="secondary-action" data-insp-action="monitoring_scheme">Apply</button>
+						<button type="button" class="secondary-action" data-insp-action="auto_download">Apply</button>
 					</div>
+					<p class="insp-hint">To pick single issues, open the series.</p>
 					<div class="insp-actions">
-						<button type="button" class="secondary-action" data-insp-action="search">Auto search</button>
+						<button type="button" class="secondary-action" data-insp-action="search">Auto download now</button>
 					</div>
 				</details>
 

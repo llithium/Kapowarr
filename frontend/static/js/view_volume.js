@@ -23,9 +23,7 @@ const ViewEls = {
 	},
 	vol_edit: {
 		form: document.querySelector('#sp-form'),
-		monitor: document.querySelector('#monitored-input'),
 		monitor_new_issues: document.querySelector('#monitor-issues-input'),
-		monitoring_scheme: document.querySelector('#monitoring-scheme-input'),
 		root_folder: document.querySelector('#root-folder-input'),
 		volume_folder: document.querySelector('#volumefolder-input'),
 		special_version: document.querySelector('#specialoverride-input'),
@@ -96,7 +94,8 @@ class IssueEntry {
 	setMonitorIcon() {
 		const monitored = this.monitored.dataset.monitored === 'true';
 		setIcon(this.monitored, monitored ? icons.monitored : icons.unmonitored,
-			monitored ? 'Issue is monitored. Click to stop monitoring.' : 'Issue is not monitored. Click to monitor.');
+			monitored ? 'Wanted: downloaded automatically once it\'s found. Click to stop.'
+				: 'Not wanted. Click to download it automatically once it\'s found.');
 	};
 
 	toggleMonitored() {
@@ -107,14 +106,25 @@ class IssueEntry {
 			const issue = seriesIssues().find(i => i.id === this.id);
 			if (issue) issue.monitored = monitored;
 			this.setMonitorIcon();
+			if (seriesData) {
+				const wanted = new Set(seriesData.wanted_issues);
+				if (monitored && issue && !issue.files.length) wanted.add(this.id);
+				else wanted.delete(this.id);
+				seriesData.wanted_issues = [...wanted];
+				renderAutoDownload();
+			}
 		});
 	};
 
 	setDownloaded(downloaded, update_summary=true) {
+		const wanted = !downloaded && Boolean(seriesData?.wanted_issues?.includes(this.id));
 		this.status.classList.toggle('success', Boolean(downloaded));
-		this.status.classList.toggle('error', !downloaded);
-		this.status.title = downloaded ? 'This issue has a file' : 'No file for this issue yet';
-		this.status.querySelector('.issue-status-label').textContent = downloaded ? 'Has file' : 'Missing';
+		this.status.classList.toggle('error', !downloaded && !wanted);
+		this.status.classList.toggle('wanted', wanted);
+		this.status.title = downloaded ? 'This issue has a file'
+			: wanted ? 'No file yet. Kapowarr downloads it automatically once it\'s found.'
+			: 'No file for this issue yet';
+		this.status.querySelector('.issue-status-label').textContent = downloaded ? 'Has file' : wanted ? 'Wanted' : 'Missing';
 		if (update_summary) updateIssueSummary();
 	};
 };
@@ -204,17 +214,98 @@ function issueLabel(issue_id) {
 //
 // Header
 //
-function setVolumeMonitor(monitored) {
-	const monitor = ViewEls.vol_data.monitor;
-	setIcon(monitor, monitored ? icons.monitored : icons.unmonitored,
-		monitored ? 'Series is monitored. Click to stop monitoring.' : 'Series is not monitored. Click to monitor.');
-	const label = document.createElement('span');
-	label.textContent = monitored ? 'Monitored' : 'Not monitored';
-	monitor.appendChild(label);
-	monitor.classList.toggle('on', monitored);
-	ViewEls.vol_edit.monitor.checked = monitored;
-	document.querySelector('#downloads-state').textContent = monitored ? 'Monitored' : 'Off';
+const AUTO_DOWNLOAD_NAMES = {
+	off: 'Off',
+	new: 'New issues only',
+	missing: 'Missing and new issues',
+	custom: 'Picked issues'
 };
+
+// The hero line and the "Automatic downloads" section of the panel.
+let nextAutoCheck = null;
+function renderAutoDownload() {
+	if (!seriesData) return;
+	const mode = seriesData.auto_download || 'off';
+	const monitor = ViewEls.vol_data.monitor;
+	setIcon(monitor, mode === 'off' ? icons.unmonitored : icons.monitored,
+		'Change what Kapowarr downloads for this series by itself');
+	const label = document.createElement('span');
+	label.textContent = `Automatic downloads: ${AUTO_DOWNLOAD_NAMES[mode]}`;
+	monitor.appendChild(label);
+	monitor.classList.toggle('on', mode !== 'off');
+
+	document.querySelectorAll('input[name="auto-download"]').forEach(input => {
+		input.checked = input.value === mode;
+	});
+	ViewEls.vol_edit.monitor_new_issues.checked = Boolean(seriesData.monitor_new_issues);
+	document.querySelector('#sp-auto-new').classList.toggle('hidden', mode !== 'custom');
+	ViewEls.views.main.classList.toggle('picking-issues', mode === 'custom');
+
+	const wanted = seriesData.wanted_issues.length;
+	const missing = seriesIssues().filter(i => !i.files.length).length;
+	const issues = n => `${n} issue${n === 1 ? '' : 's'}`;
+	const when = nextAutoCheck
+		? ` Next check for new posts on GetComics: ${nextAutoCheck}.`
+		: ' Kapowarr checks GetComics for new posts every 30 minutes.';
+	let summary;
+	if (mode === 'off')
+		summary = "Kapowarr won't download anything for this series by itself.";
+	else if (mode === 'new')
+		summary = (wanted ? `Waiting for ${issues(wanted)} that came out recently.` : 'Waiting for the next issue to come out.') + when;
+	else if (mode === 'missing')
+		summary = (missing ? `Looking for ${issues(missing)}.` : 'You have every issue. New ones download when they\'re posted.') + when;
+	else
+		summary = (wanted ? `Looking for ${issues(wanted)} you picked.` : 'Mark issues with the bookmark in the issue list to download them.') + (wanted ? when : '');
+	if (mode !== 'off' && (mode === 'missing' ? missing : wanted))
+		summary += ' Only new posts are checked. To search older posts now, use Auto download.';
+	document.querySelector('#sp-auto-summary').textContent = summary;
+
+	// Status labels in the issue list follow what's wanted
+	if (ViewEls.issues_list.children.length)
+		seriesIssues().forEach(issue => {
+			if (!issue.files.length && ViewEls.issues_list.querySelector(`tr[data-id="${issue.id}"]`))
+				new IssueEntry(issue.id, currentApiKey).setDownloaded(false, false);
+		});
+}
+
+function setAutoDownload(api_key, mode) {
+	const status = document.querySelector('#sp-auto-status');
+	setStatus(status, 'Saving…');
+	return sendAPI('PUT', `/volumes/${volume_id}`, api_key, {}, {auto_download: mode})
+	.then(() => fetchAPI(`/volumes/${volume_id}`, api_key))
+	.then(json => {
+		const data = json.result;
+		seriesData.monitored = data.monitored;
+		seriesData.monitor_new_issues = data.monitor_new_issues;
+		seriesData.auto_download = data.auto_download;
+		seriesData.wanted_issues = data.wanted_issues;
+		data.issues.forEach(fresh => {
+			const issue = seriesIssues().find(i => i.id === fresh.id);
+			if (issue) issue.monitored = fresh.monitored;
+			const row = ViewEls.issues_list.querySelector(`tr[data-id="${fresh.id}"]`);
+			if (row) {
+				const inst = new IssueEntry(fresh.id, api_key, row);
+				inst.monitored.dataset.monitored = fresh.monitored;
+				inst.setMonitorIcon();
+			}
+		});
+		renderAutoDownload();
+		setStatus(status, '');
+	})
+	.catch(async e => setStatus(status, `Couldn't save: ${await errorText(e)}`, true));
+}
+
+function loadNextAutoCheck(api_key) {
+	fetchAPI('/system/tasks/planning', api_key)
+	.then(json => {
+		const task = json.result.find(t => t.task_name === 'rss_sync');
+		if (!task || !task.next_run) return;
+		nextAutoCheck = new Date(task.next_run * 1000)
+			.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+		renderAutoDownload();
+	})
+	.catch(() => {});
+}
 
 function fillHeader(data, api_key) {
 	ViewEls.vol_data.cover.src = coverUrl(data.id, api_key, data.last_cv_fetch);
@@ -244,20 +335,11 @@ function fillHeader(data, api_key) {
 	ViewEls.vol_data.cv.classList.toggle('hidden', !data.site_url);
 	ViewEls.vol_data.description.innerHTML = data.description || '<p>No description.</p>';
 
-	const monitor = ViewEls.vol_data.monitor;
-	monitor.dataset.monitored = data.monitored;
-	monitor.onclick = () => setSeriesMonitored(api_key, monitor.dataset.monitored !== 'true');
-	setVolumeMonitor(data.monitored);
-	ViewEls.vol_edit.monitor_new_issues.checked = Boolean(data.monitor_new_issues);
-}
-
-function setSeriesMonitored(api_key, monitored) {
-	return sendAPI('PUT', `/volumes/${volume_id}`, api_key, {}, {monitored})
-	.then(() => {
-		ViewEls.vol_data.monitor.dataset.monitored = monitored;
-		if (seriesData) seriesData.monitored = monitored;
-		setVolumeMonitor(monitored);
-	});
+	ViewEls.vol_data.monitor.onclick = () => {
+		openPanel('series');
+		document.querySelector('#sp-auto').scrollIntoView({block: 'nearest', behavior: 'smooth'});
+	};
+	renderAutoDownload();
 }
 
 //
@@ -997,12 +1079,12 @@ usingApiKey()
 		el.addEventListener('input', updateDetailsDirty);
 		el.addEventListener('change', updateDetailsDirty);
 	});
-	edit.monitor.onchange = () => setSeriesMonitored(api_key, edit.monitor.checked);
+	document.querySelectorAll('input[name="auto-download"]').forEach(input =>
+		input.onchange = () => setAutoDownload(api_key, input.value));
 	edit.monitor_new_issues.onchange = () =>
-		sendAPI('PUT', `/volumes/${volume_id}`, api_key, {}, {monitor_new_issues: edit.monitor_new_issues.checked});
-	document.querySelector('#apply-scheme').onclick = () =>
-		sendAPI('PUT', `/volumes/${volume_id}`, api_key, {}, {monitoring_scheme: edit.monitoring_scheme.value})
-		.then(() => loadSeries(api_key));
+		sendAPI('PUT', `/volumes/${volume_id}`, api_key, {}, {monitor_new_issues: edit.monitor_new_issues.checked})
+		.then(() => { seriesData.monitor_new_issues = edit.monitor_new_issues.checked; });
+	loadNextAutoCheck(api_key);
 
 	document.querySelector('#match-save').onclick = () => saveMatches(api_key);
 	document.querySelector('#match-undo').onclick = renderMatches;

@@ -25,8 +25,8 @@ from backend.base.custom_exceptions import (InvalidKeyValue, IssueNotFound,
 from backend.base.definitions import (BaseEnum, Constants, FileData,
                                       GeneralFileData, IssueData,
                                       LibraryFilter, LibrarySorting,
-                                      MonitorScheme, SpecialVersion,
-                                      VolumeData)
+                                      AutoDownloadMode, MonitorScheme,
+                                      SpecialVersion, VolumeData)
 from backend.base.files import (change_basefolder, create_folder,
                                 delete_empty_child_folders,
                                 delete_empty_parent_folders,
@@ -352,6 +352,12 @@ class Volume:
 
         volume_info['issues'] = [i.todict() for i in self.get_issues()]
         volume_info['general_files'] = self.get_general_files()
+        volume_info['auto_download'] = self.get_auto_download().value
+        volume_info['wanted_issues'] = (
+            [i for i, _ in self.get_open_issues()]
+            if volume_info['monitored'] else
+            []
+        )
 
         return volume_info
 
@@ -490,15 +496,23 @@ class Volume:
         """Get the issues that are not matched to a file.
 
         Args:
-            monitored_only (bool, optional): Only return issues that are
-                monitored. Turn off for searches the user started by hand,
-                which should look for every missing issue.
+            monitored_only (bool, optional): Only return the issues that
+                Kapowarr should download on its own: the monitored ones, or
+                all of them if the series is set to download every missing
+                issue. Turn off for searches the user started by hand, which
+                should look for every missing issue.
                 Defaults to True.
 
         Returns:
             List[Tuple[int, float]]: The ID and calculated issue number of
                 the open issues.
         """
+        if (
+            monitored_only
+            and self.get_auto_download() == AutoDownloadMode.MISSING
+        ):
+            monitored_only = False
+
         return get_db().execute(
             f"""
             SELECT i.id, i.calculated_issue_number
@@ -613,6 +627,97 @@ class Volume:
             f'For volume {self.id}, changed: {formatted_data}'
         )
 
+        return
+
+    def get_auto_download(self) -> AutoDownloadMode:
+        """Get what Kapowarr downloads for this volume on its own.
+
+        Returns:
+            AutoDownloadMode: The mode. For volumes that were set up with the
+                separate monitoring flags, it's worked out from those.
+        """
+        cursor = get_db()
+        monitored, monitor_new_issues = cursor.execute(
+            "SELECT monitored, monitor_new_issues FROM volumes WHERE id = ?;",
+            (self.id,)
+        ).fetchone()
+        if not monitored:
+            return AutoDownloadMode.OFF
+
+        stored = cursor.execute(
+            "SELECT mode FROM volume_auto_download WHERE volume_id = ?;",
+            (self.id,)
+        ).fetchone()
+        if stored and stored[0] != AutoDownloadMode.OFF.value:
+            return AutoDownloadMode(stored[0])
+
+        # Monitored using the separate flags (e.g. by upstream's UI, the mass
+        # editor or the API). Every missing issue monitored, and new issues
+        # too, is the same as MISSING. Anything else is a custom pick.
+        unwanted_missing = cursor.execute("""
+            SELECT COUNT(*)
+            FROM issues i
+            LEFT JOIN issues_files if
+            ON i.id = if.issue_id
+            WHERE
+                file_id IS NULL
+                AND volume_id = ?
+                AND monitored = 0;
+            """,
+            (self.id,)
+        ).fetchone()[0]
+        if monitor_new_issues and not unwanted_missing:
+            return AutoDownloadMode.MISSING
+        return AutoDownloadMode.CUSTOM
+
+    def set_auto_download(self, mode: AutoDownloadMode) -> None:
+        """Set what Kapowarr downloads for this volume on its own, and update
+        the monitoring flags of the volume and its issues to match.
+
+        Args:
+            mode (AutoDownloadMode): The new mode.
+        """
+        cursor = get_db()
+        if mode == AutoDownloadMode.OFF:
+            # Leave the issue flags alone, so switching back to a custom
+            # pick keeps the picked issues.
+            self.update({'monitored': False, 'monitor_new_issues': False})
+
+        elif mode == AutoDownloadMode.NEW:
+            self.update({'monitored': True, 'monitor_new_issues': True})
+            self.apply_monitor_scheme(MonitorScheme.NONE)
+
+        elif mode == AutoDownloadMode.MISSING:
+            self.update({'monitored': True, 'monitor_new_issues': True})
+            cursor.execute("""
+                UPDATE issues
+                SET monitored = (
+                    SELECT COUNT(*) = 0
+                    FROM issues_files if
+                    WHERE if.issue_id = issues.id
+                )
+                WHERE volume_id = ?;
+                """,
+                (self.id,)
+            )
+
+        elif mode == AutoDownloadMode.CUSTOM:
+            self.update({'monitored': True})
+
+        else:
+            assert_never(mode)
+
+        cursor.execute("""
+            INSERT INTO volume_auto_download(volume_id, mode)
+            VALUES (?, ?)
+            ON CONFLICT(volume_id) DO UPDATE SET mode = excluded.mode;
+            """,
+            (self.id, mode.value)
+        )
+        LOGGER.info(
+            'For volume %d, set automatic downloads to %s',
+            self.id, mode.value
+        )
         return
 
     def apply_monitor_scheme(self, monitoring_scheme: MonitorScheme) -> None:

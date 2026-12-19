@@ -87,8 +87,8 @@ class UiTemplates(unittest.TestCase):
         for control in ('rootfolder-input', 'volumefolder-input', 'specialoverride-input', 'add-volume'):
             self.assertIsNotNone(panel.select_one(f'#{control}'), control)
         downloads = panel.select_one('details.download-ui')
-        for control in ('monitor-volume-input', 'monitor-issues-input',
-                        'monitoring-scheme-input', 'auto-search-input'):
+        # One "Automatic downloads" choice replaced the three monitoring fields
+        for control in ('auto-download-input', 'auto-search-input'):
             self.assertIsNotNone(downloads.select_one(f'#{control}'), control)
         for field in panel.select('select, input:not([type="hidden"])'):
             self.assertIsNotNone(page.find('label', attrs={'for': field['id']}), field['id'])

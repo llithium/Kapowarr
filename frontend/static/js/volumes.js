@@ -71,7 +71,7 @@ const library_els = {
 		rename_details: document.querySelector('#insp-rename-details'),
 		rename_list: document.querySelector('#insp-rename-list'),
 		downloads_state: document.querySelector('#insp-downloads-state'),
-		scheme: document.querySelector('#insp-scheme'),
+		auto: document.querySelector('#insp-auto'),
 		remove: document.querySelector('#insp-remove'),
 		delete_folder: document.querySelector('#insp-delete-folder'),
 		remove_button: document.querySelector('#insp-remove-button'),
@@ -128,7 +128,10 @@ class LibraryEntry {
 	}
 
 	setMonitored(monitored) {
-		return sendAPI('PUT', `/volumes/${this.id}`, this.api_key, {}, { monitored })
+		// Turning it on from the library downloads every missing issue; the
+		// series page has the other choices.
+		const auto_download = monitored ? 'missing' : 'off';
+		return sendAPI('PUT', `/volumes/${this.id}`, this.api_key, {}, { auto_download })
 		.then(() => {
 			const volume = libraryVolumes.get(this.id);
 			if (!volume) return;
@@ -144,7 +147,8 @@ class LibraryEntry {
 		if (this.table_entry) {
 			const button = this.table_entry.querySelector('.table-monitored');
 			setIcon(button, monitored ? icons.monitored : icons.unmonitored,
-				monitored ? 'Monitored' : 'Unmonitored');
+				monitored ? 'Automatic downloads are on. Click to turn them off.'
+					: 'Automatic downloads are off. Click to download every missing issue automatically.');
 			button.onclick = () => this.setMonitored(!monitored);
 		}
 	}
@@ -718,8 +722,9 @@ function renderInspector() {
 	// Downloads and removal
 	const monitored = volumes.filter(v => v.monitored).length;
 	insp.downloads_state.textContent = single
-		? (monitored ? 'Monitored' : 'Off')
-		: (monitored === 0 ? 'Off for all' : `${monitored} of ${volumes.length} monitored`);
+		? (monitored ? 'On' : 'Off')
+		: (monitored === 0 ? 'Off for all' : `On for ${monitored} of ${volumes.length}`);
+	insp.auto.value = monitored ? 'missing' : 'off';
 	insp.remove_button.textContent = single ? 'Remove this series' : `Remove ${volumes.length} series`;
 
 	if (single) {
@@ -731,6 +736,11 @@ function renderInspector() {
 			inspectorData = json.result;
 			insp.cv.href = inspectorData.site_url;
 			insp.cv.classList.toggle('hidden', !inspectorData.site_url);
+			const auto = inspectorData.auto_download || 'off';
+			insp.downloads_state.textContent = {
+				off: 'Off', new: 'New issues', missing: 'Missing and new', custom: 'Picked issues'
+			}[auto];
+			if (auto !== 'custom') insp.auto.value = auto;
 			if (!inspectorData.special_version_locked)
 				insp.edition.querySelector('option[value="auto"]').textContent =
 					`Detect automatically (${editionLabel(inspectorData)})`;
@@ -756,9 +766,10 @@ const ACTION_DONE = {
 	rename: 'Files renamed.',
 	convert: 'Files converted.',
 	update: 'Refreshed and scanned.',
-	monitor: 'Monitoring is on.',
-	unmonitor: 'Monitoring is off.',
+	monitor: 'Automatic downloads are on.',
+	unmonitor: 'Automatic downloads are off.',
 	monitoring_scheme: 'Issue monitoring updated.',
+	auto_download: 'Automatic downloads updated.',
 	search: 'Search finished. Anything found was added to the queue.',
 	root_folder: 'Saved.',
 	special_version: 'Saved.'
@@ -774,8 +785,8 @@ function runAction(api_key, action, args={}) {
 			`Remove ${what} from your library?${args.delete_folder ? ' Their folders and files will also be permanently deleted.' : ' The files stay on disk.'}`
 		)) return;
 	}
-	if (action === 'monitoring_scheme' && !args.monitoring_scheme)
-		args = {monitoring_scheme: library_els.inspector.scheme.value};
+	if (action === 'auto_download' && !args.auto_download)
+		args = {auto_download: library_els.inspector.auto.value};
 
 	setInspectorBusy(true);
 	setInspectorStatus('Working…');

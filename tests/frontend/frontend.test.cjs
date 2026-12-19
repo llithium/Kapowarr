@@ -426,8 +426,9 @@ test('download events update retained data before either view exists', () => {
 });
 
 test('monitoring updates retained state with only the table rendered', async () => {
+	const sent = [];
 	const { element, run } = libraryContext({
-		sendAPI: async () => ({}),
+		sendAPI: async (method, url, key, params, body) => { sent.push(body); return {}; },
 		setIcon: (button, icon, label) => { button.textContent = label; },
 		icons: { monitored: 'yes', unmonitored: 'no' }
 	});
@@ -435,7 +436,8 @@ test('monitoring updates retained state with only the table rendered', async () 
 	run('libraryVolumes.set(1, {id: 1, monitored: true, issue_count: 3, issues_downloaded: 1})');
 	await run("new LibraryEntry(1, 'key').setMonitored(false)");
 	assert.equal(run('libraryVolumes.get(1).monitored'), false);
-	assert.equal(element('#table-library .vol-1 .table-monitored').textContent, 'Unmonitored');
+	assert.equal(JSON.stringify(sent.at(-1)), JSON.stringify({auto_download: 'off'}));
+	assert.match(element('#table-library .vol-1 .table-monitored').textContent, /Automatic downloads are off/);
 	assert.equal(element('#table-library .vol-1 .table-prog-bar').style.backgroundColor, 'var(--error-color)');
 });
 

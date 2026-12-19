@@ -5,8 +5,8 @@ from typing import Iterator, List
 from backend.base.custom_exceptions import (InvalidKeyValue, KeyNotFound,
                                             RootFolderNotFound,
                                             VolumeDownloadedFor)
-from backend.base.definitions import (MassEditorAction, MonitorScheme,
-                                      SpecialVersion)
+from backend.base.definitions import (AutoDownloadMode, MassEditorAction,
+                                      MonitorScheme, SpecialVersion)
 from backend.base.helpers import get_subclasses
 from backend.base.logging import LOGGER
 from backend.features.download_queue import DownloadHandler
@@ -177,6 +177,30 @@ class MassEditorMonitoringScheme(MassEditorAction):
 
         for volume_id in self.volume_ids:
             Volume(volume_id).apply_monitor_scheme(monitoring_scheme)
+
+        return
+
+
+class MassEditorAutoDownload(MassEditorAction):
+    identifier = 'auto_download'
+
+    def run(self, **kwargs) -> None:
+        mode = kwargs.get('auto_download')
+        if mode is None:
+            raise KeyNotFound('auto_download')
+        try:
+            mode = AutoDownloadMode(mode)
+        except ValueError:
+            raise InvalidKeyValue('auto_download', mode)
+
+        LOGGER.info(
+            'Using mass editor, setting automatic downloads to "%s" for '
+            'volumes: %s',
+            mode.value, self.volume_ids
+        )
+
+        for volume_id in self.volume_ids:
+            Volume(volume_id).set_auto_download(mode)
 
         return
 
