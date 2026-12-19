@@ -1,7 +1,7 @@
 // Series page: the issue list on the left, and a docked panel on the right
 // that edits the series or shows the selected issue. Everything that used to
 // open in a window (edit, delete, rename, convert, file matching, general
-// files, issue info) lives in the panel now. Only "Find links" is a window.
+// files, issue info, download links) lives in the panel now.
 
 const ViewEls = {
 	views: {
@@ -9,8 +9,7 @@ const ViewEls = {
 		main: document.querySelector('main')
 	},
 	pre_build: {
-		issue_entry: document.querySelector('.pre-build-els .issue-entry'),
-		manual_search: document.querySelector('.pre-build-els .search-entry')
+		issue_entry: document.querySelector('.pre-build-els .issue-entry')
 	},
 	vol_data: {
 		monitor: document.querySelector('#volume-monitor'),
@@ -47,21 +46,24 @@ const ViewEls = {
 		root: document.querySelector('#sp-panel'),
 		tab_series: document.querySelector('#tab-series'),
 		tab_issue: document.querySelector('#tab-issue'),
+		tab_links: document.querySelector('#tab-links'),
 		series: document.querySelector('#panel-series'),
 		issue: document.querySelector('#panel-issue'),
+		links: document.querySelector('#panel-links'),
 		close: document.querySelector('#close-panel')
 	},
 	issues_list: document.querySelector('#issues-list')
 };
 
 const enqueueFailureReasonMap = {
-	webpage_broken: "Webpage unavailable",
-	no_matches: "No links found on webpage that match to volume and are not blocklisted",
-	no_working_links: "All download links found on the webpage are broken",
-	only_rate_limited_links: "All working download links on the webpage are from rate limited services",
+	webpage_broken: "The page couldn't be opened. Try again later.",
+	no_matches: "Nothing on the page matches this series. Use Download anyway to get it regardless.",
+	no_working_links: "Every download link on the page is broken.",
+	only_rate_limited_links: "The only working links are from services that hit their download limit. Try again later.",
 
-	link_broken: "Download link broken",
-	link_rate_limited: "Download link rate limited"
+	link_broken: "The download link is broken.",
+	link_rate_limited: "The download service hit its limit. Try again later.",
+	downloads_disabled: "Downloads are turned off in Settings."
 };
 
 const EDITION_NAMES = {
@@ -166,7 +168,7 @@ function applyIssueFilter() {
 		if (show) shown++;
 	});
 	document.querySelector('#issues-empty').classList.toggle('hidden', shown > 0);
-	document.querySelectorAll('.sp-filter button').forEach(b =>
+	document.querySelectorAll('.sp-issues .sp-filter button').forEach(b =>
 		b.setAttribute('aria-pressed', String(b.dataset.filter === issueFilter)));
 }
 
@@ -305,11 +307,10 @@ function runTask(api_key, data, onDone=null) {
 //
 let selectedIssueId = null;
 function openPanel(tab) {
-	const series = tab === 'series';
-	ViewEls.panel.tab_series.setAttribute('aria-selected', String(series));
-	ViewEls.panel.tab_issue.setAttribute('aria-selected', String(!series));
-	ViewEls.panel.series.classList.toggle('hidden', !series);
-	ViewEls.panel.issue.classList.toggle('hidden', series);
+	for (const name of ['series', 'issue', 'links']) {
+		ViewEls.panel[`tab_${name}`].setAttribute('aria-selected', String(name === tab));
+		ViewEls.panel[name].classList.toggle('hidden', name !== tab);
+	}
 	ViewEls.views.main.classList.add('panel-open');
 }
 
@@ -736,83 +737,236 @@ function deleteVolume(api_key) {
 }
 
 //
-// Manual search (still a window, downloads only)
+// Find links: search results in the panel's Links tab
 //
-function showManualSearch(api_key, issue_id=null) {
-	const message = document.querySelector('#searching-message');
-	const table = document.querySelector('#search-result-table');
-	const tbody = table.querySelector('tbody');
-	hide([table], [message]);
-	showWindow('manual-search-window');
-	tbody.innerHTML = '';
-	const url = issue_id ? `/issues/${issue_id}/manualsearch` : `/volumes/${volume_id}/manualsearch`;
+const specialVersionLabels = {
+	'tpb': 'Trade paperback',
+	'one-shot': 'One-shot',
+	'hard-cover': 'Hardcover',
+	'omnibus': 'Omnibus',
+	'volume-as-issue': 'Volume as issue',
+	'cover': 'Cover',
+	'metadata': 'Metadata'
+};
 
+// What a search result contains, e.g. "Issues #1–12" or "Trade paperback".
+function linkCoverage(result) {
+	const parts = [];
+	if (result.special_version && specialVersionLabels[result.special_version])
+		parts.push(specialVersionLabels[result.special_version]);
+	const number = result.issue_number;
+	if (Array.isArray(number))
+		parts.push(`Issues #${number[0]}–${number[1]}`);
+	else if (number !== null && number !== undefined && !result.special_version)
+		parts.push(`Issue #${number}`);
+	if (result.volume_number !== null && result.volume_number !== undefined && !Array.isArray(result.volume_number))
+		parts.push(`Vol. ${result.volume_number}`);
+	if (result.year) parts.push(String(result.year));
+	return parts.join(' · ');
+}
+
+// Plainer wording for why a result doesn't match.
+const matchIssueLabels = {
+	"Titles don't match": 'Different series title',
+	'Special version conflict': 'Different edition',
+	"Year doesn't match": "Year doesn't fit this series",
+	"Volume numbers don't match": 'Different volume number',
+	'Annual conflict': 'Annual, not regular issues (or the other way round)',
+	"Issue numbers don't match": 'Wrong issue number',
+	'Link is blocklisted': 'Blocked'
+};
+
+let linksSearch = null;
+let linksResults = [];
+let linksFilter = 'match';
+let linksTimer = null;
+
+function linksStatus(text, busy=false, error=false) {
+	const status = document.querySelector('#links-status');
+	document.querySelector('#links-status-text').textContent = text;
+	status.classList.toggle('busy', busy);
+	status.classList.toggle('error', error);
+}
+
+function showManualSearch(api_key, issue_id=null) {
+	const issues = seriesIssues();
+	const missing = issues.filter(i => !i.files.length).length;
+	const title = document.querySelector('#links-title');
+	title.textContent = issue_id
+		? `Links for ${seriesData.title} ${issueLabel(issue_id)}`
+		: `Links for ${seriesData.title}`;
+	const what = issue_id
+		? issueLabel(issue_id)
+		: missing ? `${missing} missing issue${missing === 1 ? '' : 's'}` : 'every issue';
+
+	const search = {issue_id};
+	linksSearch = search;
+	linksResults = [];
+	linksFilter = 'match';
+	document.querySelector('#links-list').innerHTML = '';
+	document.querySelector('#links-empty').classList.add('hidden');
+	document.querySelector('.sp-links-tools').classList.add('hidden');
+	document.querySelector('#links-again').onclick = () => showManualSearch(api_key, issue_id);
+	ViewEls.panel.tab_links.classList.remove('hidden');
+	openPanel('links');
+
+	const started = Date.now();
+	const tick = () => {
+		const seconds = Math.round((Date.now() - started) / 1000);
+		linksStatus(`Searching for ${what}…${seconds >= 3 ? ` ${seconds} s` : ''}`, true);
+	};
+	clearInterval(linksTimer);
+	tick();
+	linksTimer = setInterval(tick, 1000);
+
+	const url = issue_id ? `/issues/${issue_id}/manualsearch` : `/volumes/${volume_id}/manualsearch`;
 	fetchAPI(url, api_key)
 	.then(json => {
-		json.result.forEach(result => {
-			const entry = ViewEls.pre_build.manual_search.cloneNode(true);
-			tbody.appendChild(entry);
-
-			const match = entry.querySelector('.match-column');
-			if (result.match) setImage(match, images.check, 'Search result matches');
-			else setImage(match, images.cancel, result.match_issue);
-
-			const title = entry.querySelector('a');
-			title.href = result.link;
-			title.innerText = result.display_title;
-			entry.querySelector('.source-column').innerText = result.indexer_title;
-			entry.querySelector('.size-column').innerText = convertSize(result.size, 1);
-
-			const download_button = entry.querySelector('.search-action-column :nth-child(1)');
-			download_button.classList.add('icon-text-color');
-			download_button.onclick = () => addManualSearch(result.link, result.indexer_id, false, download_button, api_key, issue_id);
-
-			const force_download_button = entry.querySelector('.search-action-column :nth-child(2)');
-			force_download_button.classList.add('icon-text-color');
-			force_download_button.onclick = () => addManualSearch(result.link, result.indexer_id, true, force_download_button, api_key, issue_id);
-
-			const blocklist_button = entry.querySelector('.search-action-column :nth-child(3)');
-			if (result.match_issue === null || !result.match_issue.includes('blocklist'))
-				blocklist_button.onclick = () => blockManualSearch(
-					result.link, result.display_title, volume_id, issue_id, blocklist_button, match, api_key);
-			else
-				blocklist_button.remove();
-		});
-		hide([message], [table]);
+		if (linksSearch !== search) return;
+		linksResults = json.result;
+		const matches = linksResults.filter(r => r.match).length;
+		if (!matches) linksFilter = 'all';
+		linksStatus(linksResults.length
+			? `${matches} of ${linksResults.length} result${linksResults.length === 1 ? '' : 's'} match${matches === 1 && linksResults.length === 1 ? 'es' : ''} this ${issue_id ? 'issue' : 'series'}.`
+			: 'Nothing found.');
+		renderLinks(api_key);
+	})
+	.catch(async e => {
+		if (linksSearch !== search) return;
+		linksStatus(`The search failed: ${await errorText(e)}`, false, true);
+	})
+	.finally(() => {
+		if (linksSearch === search) clearInterval(linksTimer);
 	});
 };
 
-function addManualSearch(link, indexer_id, force, button, api_key, issue_id=null) {
-	button.classList.remove('error');
-	button.title = 'Download';
-	const img = button.querySelector('img');
-	img.src = `${url_base}/static/img/loading.svg`;
-	img.classList.add('spinning');
+let linksApiKey = null;
+function renderLinks(api_key=linksApiKey) {
+	linksApiKey = api_key;
+	const list = document.querySelector('#links-list');
+	const empty = document.querySelector('#links-empty');
+	const matches = linksResults.filter(r => r.match).length;
+	const shown = linksFilter === 'match' ? linksResults.filter(r => r.match) : linksResults;
+
+	document.querySelector('.sp-links-tools').classList.toggle('hidden', !linksResults.length);
+	document.querySelectorAll('.sp-links-filter button').forEach(b => {
+		b.setAttribute('aria-pressed', String(b.dataset.linksFilter === linksFilter));
+		if (b.dataset.linksFilter === 'match') b.textContent = `Matches (${matches})`;
+		else b.textContent = `All results (${linksResults.length})`;
+	});
+
+	list.innerHTML = '';
+	shown.forEach(result => list.appendChild(linkEntry(result, api_key)));
+	empty.classList.toggle('hidden', shown.length > 0);
+	empty.textContent = linksResults.length
+		? 'None of the results match. Show all results to see why, or download one anyway.'
+		: 'No links found. Search again later, or check the title and year of this series.';
+}
+
+function linkEntry(result, api_key) {
+	const issue_id = linksSearch?.issue_id ?? null;
+	const entry = document.createElement('li');
+	entry.className = 'sp-link-entry';
+	entry.classList.toggle('no-match', !result.match);
+
+	const title = document.createElement('a');
+	title.className = 'sp-link-title';
+	title.href = result.link;
+	title.target = '_blank';
+	title.rel = 'noopener';
+	title.textContent = result.display_title;
+
+	const meta = document.createElement('p');
+	meta.className = 'sp-link-meta';
+	meta.textContent = [linkCoverage(result), convertSize(result.size, 1), result.indexer_title]
+		.filter(Boolean).join(' · ');
+
+	entry.append(title, meta);
+
+	if (!result.match) {
+		const why = document.createElement('p');
+		why.className = 'sp-link-why';
+		why.textContent = matchIssueLabels[result.match_issue] || result.match_issue || "Doesn't match";
+		entry.appendChild(why);
+	}
+
+	const actions = document.createElement('div');
+	actions.className = 'sp-link-actions';
+	const status = document.createElement('p');
+	status.className = 'sp-status';
+	status.setAttribute('role', 'status');
+
+	const blocked = (result.match_issue || '').toLowerCase().includes('blocklist');
+	if (!blocked) {
+		const download = document.createElement('button');
+		download.type = 'button';
+		download.className = result.match ? 'primary-action' : 'secondary-action';
+		download.textContent = result.match ? 'Download' : 'Download anyway';
+		download.title = result.match
+			? 'Queue the files on this page that match this series'
+			: "Queue everything on this page, even though it doesn't look like a match";
+		download.onclick = () => addManualSearch(result, !result.match, download, status, api_key, issue_id);
+		actions.appendChild(download);
+
+		if (result.match) {
+			const all = document.createElement('button');
+			all.type = 'button';
+			all.className = 'sp-link';
+			all.textContent = 'All files on page';
+			all.title = 'Queue every file on this page without checking it against this series, and keep the original file names';
+			all.onclick = () => addManualSearch(result, true, all, status, api_key, issue_id);
+			actions.appendChild(all);
+		}
+
+		const block = document.createElement('button');
+		block.type = 'button';
+		block.className = 'sp-link sp-link-block';
+		block.textContent = 'Block';
+		block.title = 'Never use this page for this series again';
+		block.onclick = () => blockManualSearch(result, block, entry, status, api_key, issue_id);
+		actions.appendChild(block);
+	}
+
+	entry.append(actions, status);
+	return entry;
+}
+
+function addManualSearch(result, force, button, status, api_key, issue_id=null) {
+	button.disabled = true;
+	setStatus(status, 'Checking the links on the page…');
 	const url = issue_id ? `/issues/${issue_id}/download` : `/volumes/${volume_id}/download`;
 
-	sendAPI('POST', url, api_key, {}, {link: link, indexer_id: indexer_id, force_match: force})
-	.then(() => {
-		img.classList.remove('spinning');
-		img.src = `${url_base}/static/img/check.svg`;
+	sendAPI('POST', url, api_key, {}, {link: result.link, indexer_id: result.indexer_id, force_match: force})
+	.then(response => response.json())
+	.then(json => {
+		const count = json.result?.length || 0;
+		setStatus(status, count
+			? `Added ${count === 1 ? 'a download' : `${count} downloads`} to the queue.`
+			: 'Already in the queue.');
+		button.textContent = 'Queued';
 	})
 	.catch(async e => {
 		const json = await apiError(e);
-		img.classList.remove('spinning');
-		img.src = `${url_base}/static/img/download.svg`;
-		button.classList.add('error');
-		button.title = json.error === 'EnqueuingDownloadFailure'
-			? (enqueueFailureReasonMap[json.result?.reason] || 'Download failed. Please try again.')
-			: 'Download failed. Please try again.';
+		button.disabled = false;
+		setStatus(status, json.error === 'EnqueuingDownloadFailure'
+			? (enqueueFailureReasonMap[json.result?.reason] || "Couldn't add this download. Try again.")
+			: "Couldn't add this download. Try again.", true);
 	});
 };
 
-function blockManualSearch(web_link, web_title, volume_id, issue_id, button, match, api_key) {
+function blockManualSearch(result, button, entry, status, api_key, issue_id) {
+	button.disabled = true;
 	sendAPI('POST', '/blocklist', api_key, {}, {
-		web_link, web_title, volume_id, issue_id, reason_id: 4
+		web_link: result.link, web_title: result.display_title, volume_id, issue_id, reason_id: 4
 	})
 	.then(() => {
-		button.querySelector('img').src = `${url_base}/static/img/check.svg`;
-		setImage(match, 'cancel.svg', 'Link is blocklisted');
+		result.match = false;
+		result.match_issue = 'Link is blocklisted';
+		renderLinks();
+	})
+	.catch(async e => {
+		button.disabled = false;
+		setStatus(status, `Couldn't block it: ${await errorText(e)}`, true);
 	});
 };
 
@@ -885,9 +1039,14 @@ usingApiKey()
 
 ViewEls.panel.tab_series.onclick = () => openPanel('series');
 ViewEls.panel.tab_issue.onclick = () => openPanel('issue');
+ViewEls.panel.tab_links.onclick = () => openPanel('links');
+document.querySelectorAll('.sp-links-filter button').forEach(button => button.onclick = () => {
+	linksFilter = button.dataset.linksFilter;
+	renderLinks();
+});
 ViewEls.panel.close.onclick = closePanel;
 ViewEls.tool_bar.editor.onclick = () => openPanel('series');
-document.querySelectorAll('.sp-filter button').forEach(button => button.onclick = () => {
+document.querySelectorAll('.sp-issues .sp-filter button').forEach(button => button.onclick = () => {
 	issueFilter = button.dataset.filter;
 	applyIssueFilter();
 });

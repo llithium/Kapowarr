@@ -1001,6 +1001,8 @@ class QueryKeys:
 class QueryResult:
     results: List[SearchResultData]
     next_page_available: bool
+    failed: bool = False
+    "The site couldn't be reached, as opposed to finding nothing"
 
 
 @dataclass

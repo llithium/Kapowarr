@@ -4,7 +4,7 @@
 Definitions of exceptions.
 """
 
-from typing import Any, Union
+from typing import Any, List, Union
 
 from backend.base.definitions import (ApiResponse, BrokenClientReason,
                                       DownloadService, DownloadType,
@@ -575,6 +575,33 @@ class DownloadServiceRateLimitReached(KapowarrException):
             "error": self.__class__.__name__,
             "result": {
                 "service": self.service.value
+            }
+        }
+
+
+class SearchSourceUnreachable(KapowarrException):
+    "None of the sites to search on could be reached, so nothing was found"
+
+    def __init__(self, indexer_titles: List[str]) -> None:
+        self.indexer_titles = indexer_titles
+        LOGGER.warning(
+            "Search failed because these sites couldn't be reached: %s",
+            ', '.join(indexer_titles)
+        )
+        return
+
+    @property
+    def api_response(self) -> ApiResponse:
+        names = ' and '.join(self.indexer_titles) or 'the search site'
+        return {
+            "code": 503,
+            "error": self.__class__.__name__,
+            "result": {
+                "indexers": self.indexer_titles,
+                "description": (
+                    f"Couldn't reach {names}. The site may be down or "
+                    "blocking requests. Try again later."
+                )
             }
         }
 

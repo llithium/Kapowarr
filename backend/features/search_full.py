@@ -3,6 +3,7 @@
 from asyncio import gather, run
 from typing import Dict, List, Set, Tuple, TypedDict, TypeVar, Union
 
+from backend.base.custom_exceptions import SearchSourceUnreachable
 from backend.base.definitions import (IndexerClient, IssueData,
                                       MatchedSearchResultData, QueryBuilder,
                                       QueryResult, SearchAction,
@@ -54,6 +55,8 @@ class SearchCoordinator:
         self.wanted_issues = wanted_issues
         self.found_results: List[MatchedSearchResultData] = []
         self.found_links: Set[str] = set()
+        self.unreachable_indexers: List[str] = []
+        "Titles of the indexers that couldn't be reached"
         self.is_issue_search = len(self.wanted_issues) == 1
 
         self.indexers: List[IndexerTeam] = []
@@ -248,9 +251,16 @@ class SearchCoordinator:
         while self.indexers and self.wanted_issues:
             all_results = await self._run_iteration()
 
+            unreachable_teams: List[IndexerTeam] = []
             for (indexer_query, indexer_results), team in zip(
                 all_results, self.indexers
             ):
+                if indexer_results.failed:
+                    # Trying more queries on a site that's down only makes
+                    # the search take longer.
+                    unreachable_teams.append(team)
+                    continue
+
                 stats = SearchIterationStats(
                     result_count=len(indexer_results.results),
                     matched_count=0,
@@ -314,6 +324,13 @@ class SearchCoordinator:
 
                 team["search_action_planner"].process_stats(stats)
 
+            for team in unreachable_teams:
+                self.unreachable_indexers.append(
+                    team["indexer"].get_indexer_data()["title"]
+                )
+                await team["indexer"].shutdown()
+                self.indexers.remove(team)
+
         await gather(*(
             indexer['indexer'].shutdown()
             for indexer in self.indexers
@@ -369,6 +386,9 @@ def manual_search(
     coordinator = SearchCoordinator(volume_id, wanted_issues)
     results = run(coordinator.search())
     LOGGER.debug('Manual search results: %s', results)
+    if not results and coordinator.unreachable_indexers:
+        # Say that the site is down instead of "nothing found"
+        raise SearchSourceUnreachable(coordinator.unreachable_indexers)
     return results
 
 

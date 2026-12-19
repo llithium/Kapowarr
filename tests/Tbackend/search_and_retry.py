@@ -197,6 +197,7 @@ class ManualSearchMissingIssues(unittest.TestCase):
         volume.get_issues.return_value = [_issue(1, 1), _issue(2, 2)]
         coordinator = Mock()
         coordinator.search = AsyncMock(return_value=[])
+        coordinator.unreachable_indexers = []
         with patch.object(search_full, 'Volume', return_value=volume), \
                 patch.object(
                     search_full, 'SearchCoordinator', return_value=coordinator
@@ -323,6 +324,76 @@ class MirrorRetry(unittest.TestCase):
             self.assertFalse(handler._retry_from_other_link(
                 self._failed_download(), False  # type: ignore
             ))
+
+
+class UnreachableSite(unittest.TestCase):
+    def _coordinator(self, failed):
+        from backend.base.definitions import QueryResult
+
+        class Indexer:
+            def __init__(self):
+                self.searches = 0
+                self.stopped = False
+            def get_indexer_data(self):
+                return {'title': 'GetComics'}
+            async def search(self, query):
+                self.searches += 1
+                return QueryResult([], next_page_available=False, failed=failed)
+            async def shutdown(self):
+                self.stopped = True
+
+        planner = Mock()
+        planner.next_action.return_value = (SearchAction.SEARCH_VOLUME, {})
+        builder = Mock()
+        builder.next_query.return_value = {
+            'query': 'Saga', 'page': 1, 'total_available_variations': 1
+        }
+        indexer = Indexer()
+        coordinator = search_full.SearchCoordinator.__new__(
+            search_full.SearchCoordinator
+        )
+        coordinator.volume_data = SimpleNamespace(
+            title='Saga', volume_number=1, year=2012
+        )
+        coordinator.issue_data = []
+        coordinator.number_to_year = {}
+        coordinator.wanted_issues = [1]
+        coordinator.found_results = []
+        coordinator.found_links = set()
+        coordinator.unreachable_indexers = []
+        coordinator.is_issue_search = False
+        coordinator.indexers = [{
+            'indexer': indexer, 'query_builder': builder,
+            'search_action_planner': planner
+        }]
+        return coordinator, indexer, planner
+
+    def test_unreachable_site_stops_after_one_request(self):
+        coordinator, indexer, planner = self._coordinator(failed=True)
+        self.assertEqual(asyncio.run(coordinator.search()), [])
+        self.assertEqual(indexer.searches, 1)
+        self.assertTrue(indexer.stopped)
+        self.assertEqual(coordinator.unreachable_indexers, ['GetComics'])
+        planner.process_stats.assert_not_called()
+
+    def test_manual_search_reports_an_unreachable_site(self):
+        from backend.base.custom_exceptions import SearchSourceUnreachable
+        coordinator = Mock()
+        coordinator.search = AsyncMock(return_value=[])
+        coordinator.unreachable_indexers = ['GetComics']
+        volume = Mock()
+        volume.get_data.return_value = SimpleNamespace(title='Saga', year=2012)
+        volume.get_open_issues.return_value = [(1, 1.0)]
+        with patch.object(search_full, 'Volume', return_value=volume), \
+                patch.object(search_full, 'SearchCoordinator',
+                             return_value=coordinator):
+            with self.assertRaises(SearchSourceUnreachable) as ctx:
+                search_full.manual_search(1)
+        self.assertEqual(ctx.exception.api_response['code'], 503)
+        self.assertIn(
+            'GetComics',
+            ctx.exception.api_response['result']['description']
+        )
 
 
 if __name__ == '__main__':

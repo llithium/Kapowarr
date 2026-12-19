@@ -65,11 +65,12 @@ class UiTemplates(unittest.TestCase):
         app = Flask(__name__, template_folder=str(frontend / 'templates'))
         with app.test_request_context('/volumes/3'):
             page = BeautifulSoup(render_template('view_volume.html', url_base=''), 'html.parser')
-        # Only the downloads-only "Find links" dialog is left.
-        self.assertEqual([w['id'] for w in page.select('.window > section')], ['manual-search-window'])
+        # No windows are left; Find links shows its results in the Links tab.
+        self.assertEqual(page.select('.window > section'), [])
         panel = page.select_one('#sp-panel')
         for control in ('specialoverride-input', 'root-folder-input', 'volumefolder-input',
-                        'match-list', 'rename-button', 'submit-delete'):
+                        'match-list', 'rename-button', 'submit-delete',
+                        'tab-links', 'panel-links', 'links-list'):
             self.assertIsNotNone(panel.select_one(f'#{control}'), control)
         ids = [el['id'] for el in page.select('[id]')]
         self.assertEqual(len(ids), len(set(ids)))
