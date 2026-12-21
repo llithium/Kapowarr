@@ -80,6 +80,19 @@ function updateIssueSummary() {
 		`${with_files.length} of ${rows.length} issues have files`;
 };
 
+// Lookups in the issue ID lists of seriesData, which are replaced (never
+// changed in place) when they change. A Set per list keeps long series fast.
+const listSets = new WeakMap();
+function listHas(list, id) {
+	if (!list) return false;
+	let set = listSets.get(list);
+	if (set === undefined) {
+		set = new Set(list);
+		listSets.set(list, set);
+	}
+	return set.has(id);
+}
+
 class IssueEntry {
 	constructor(id, api_key, row_entry=null) {
 		this.id = id;
@@ -117,8 +130,8 @@ class IssueEntry {
 	};
 
 	setDownloaded(downloaded, update_summary=true) {
-		const to_tag = !downloaded && Boolean(seriesData?.awaiting_tagging?.includes(this.id));
-		const wanted = !downloaded && !to_tag && Boolean(seriesData?.wanted_issues?.includes(this.id));
+		const to_tag = !downloaded && listHas(seriesData?.awaiting_tagging, this.id);
+		const wanted = !downloaded && !to_tag && listHas(seriesData?.wanted_issues, this.id);
 		this.status.classList.toggle('success', Boolean(downloaded));
 		this.status.classList.toggle('error', !downloaded && !wanted && !to_tag);
 		this.status.classList.toggle('wanted', wanted);
@@ -139,7 +152,8 @@ function seriesIssues() {
 }
 
 function fillTable(issues, api_key) {
-	ViewEls.issues_list.innerHTML = '';
+	// Rows are built off the page and added in one go.
+	const rows = document.createDocumentFragment();
 	// Newest issue first, like the old list.
 	for (let i = issues.length - 1; i >= 0; i--) {
 		const obj = issues[i];
@@ -147,7 +161,7 @@ function fillTable(issues, api_key) {
 		entry.dataset.id = obj.id;
 		entry.tabIndex = 0;
 		entry.ariaLabel = `Issue ${obj.issue_number}${obj.title ? ': ' + obj.title : ''}`;
-		ViewEls.issues_list.appendChild(entry);
+		rows.appendChild(entry);
 
 		const inst = new IssueEntry(obj.id, api_key, entry);
 		inst.monitored.dataset.monitored = obj.monitored;
@@ -166,6 +180,7 @@ function fillTable(issues, api_key) {
 		inst.setDownloaded(obj.files.length, false);
 		entry.classList.toggle('selected', obj.id === selectedIssueId);
 	};
+	ViewEls.issues_list.replaceChildren(rows);
 	updateIssueSummary();
 	applyIssueFilter();
 };
@@ -321,7 +336,7 @@ function loadNextAutoCheck(api_key) {
 }
 
 function fillHeader(data, api_key) {
-	ViewEls.vol_data.cover.src = coverUrl(data.id, api_key, data.last_cv_fetch);
+	ViewEls.vol_data.cover.src = coverUrl(data.id, api_key, data.cover_version);
 	ViewEls.vol_data.cover.alt = `${data.title} cover`;
 	ViewEls.vol_data.title.textContent = data.title;
 	document.title = `${data.title} - Kapowarr`;
@@ -750,7 +765,7 @@ function showIssue(issue_id, api_key, focusPanel) {
 	ViewEls.panel.tab_issue.classList.remove('hidden');
 	document.querySelector('#issue-info-title').textContent = issue.title
 		? `#${issue.issue_number} · ${issue.title}` : `Issue #${issue.issue_number}`;
-	const toTag = !issue.files.length && Boolean(seriesData?.awaiting_tagging?.includes(issue.id));
+	const toTag = !issue.files.length && listHas(seriesData?.awaiting_tagging, issue.id);
 	document.querySelector('#issue-info-meta').textContent =
 		[issue.date ? `Released ${issue.date}` : '', issue.files.length ? 'Has file' : toTag ? 'To tag' : 'Missing'].filter(Boolean).join(' · ');
 	document.querySelector('#issue-to-tag').classList.toggle('hidden', !toTag);

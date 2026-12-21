@@ -352,7 +352,7 @@ function renderLibraryView(api_key) {
 			const href = `${url_base}/volumes/${volume.id}`;
 			if (view === 'list') {
 				entry.href = href;
-				entry.querySelector('.list-img').src = coverUrl(volume.id, api_key, volume.last_cv_fetch);
+				entry.querySelector('.list-img').src = coverUrl(volume.id, api_key, volume.cover_version);
 				const title = entry.querySelector('.list-title');
 				title.innerText = title.title = volume.title;
 				entry.querySelector('.list-volume').innerText = `${volume.year ? volume.year + ', ' : ''}Volume ${volume.volume_number}`;
@@ -672,14 +672,14 @@ function renderInspector() {
 	insp.open.classList.toggle('hidden', !single);
 	insp.cv.classList.add('hidden');
 	if (single) {
-		insp.cover.src = coverUrl(first.id, currentApiKey, first.last_cv_fetch);
+		insp.cover.src = coverUrl(first.id, currentApiKey, first.cover_version);
 		insp.open.href = `${url_base}/volumes/${first.id}`;
 	} else {
 		insp.stack.innerHTML = '';
 		for (const v of volumes.slice(0, 3)) {
 			const img = document.createElement('img');
 			img.alt = '';
-			img.src = coverUrl(v.id, currentApiKey, v.last_cv_fetch);
+			img.src = coverUrl(v.id, currentApiKey, v.cover_version);
 			insp.stack.appendChild(img);
 		}
 	}

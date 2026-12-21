@@ -421,6 +421,14 @@ CREATE TABLE IF NOT EXISTS issues_awaiting_tagging(
     FOREIGN KEY (issue_id) REFERENCES issues(id)
         ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS volume_cover_sources(
+    volume_id INTEGER PRIMARY KEY,
+    cover_link TEXT NOT NULL,
+    changed_at INTEGER NOT NULL,
+
+    FOREIGN KEY (volume_id) REFERENCES volumes(id)
+        ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS volumes_covers(
     volume_id INTEGER UNIQUE NOT NULL,
     cover BLOB,
