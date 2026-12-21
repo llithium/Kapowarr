@@ -382,17 +382,37 @@ class FilesDB:
         )
 
     @staticmethod
-    def delete_unmatched_files() -> None:
-        get_db().execute("""
-            WITH ids AS (
-                SELECT file_id
-                FROM issues_files
-                UNION
-                SELECT file_id
-                FROM volume_files
-            )
+    def delete_unmatched_files(
+        file_ids: Union[Iterable[int], None] = None
+    ) -> None:
+        """Delete files that aren't matched to an issue or volume anymore.
+
+        Args:
+            file_ids (Union[Iterable[int], None], optional): Only check these
+                files, e.g. the ones of the volume that was just scanned,
+                instead of every file in the library.
+                Defaults to None.
+        """
+        if file_ids is None:
+            scope = ''
+        else:
+            # IDs come from the database; literals avoid the variable limit.
+            id_list = ','.join(str(int(i)) for i in file_ids)
+            if not id_list:
+                return
+            scope = f'id IN ({id_list}) AND'
+
+        # NOT EXISTS uses the primary keys of both tables, instead of building
+        # the list of every matched file first.
+        get_db().execute(f"""
             DELETE FROM files
-            WHERE id NOT IN ids;
+            WHERE {scope}
+                NOT EXISTS (
+                    SELECT 1 FROM issues_files WHERE file_id = files.id
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM volume_files WHERE file_id = files.id
+                );
             """
         )
         return

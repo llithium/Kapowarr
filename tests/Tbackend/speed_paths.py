@@ -145,6 +145,11 @@ class LibraryListQuery(unittest.TestCase):
                             self.assertEqual(
                                 volume.pop('last_cv_fetch'), volume['id'] * 10
                             )
+                            # No recorded cover source: falls back to the
+                            # last metadata fetch.
+                            self.assertEqual(
+                                volume.pop('cover_version'), volume['id'] * 10
+                            )
                         self.assertEqual(result, self.old_query(sort, filter))
 
     def test_descriptions_can_be_left_out(self):

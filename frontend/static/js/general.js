@@ -5,9 +5,17 @@ function twoDigits(n) {
 	return n.toLocaleString("en", { minimumFractionDigits: 2 });
 };
 
+// Icons are parsed once and then copied, as long lists set one per row.
+const parsedIcons = new Map();
 function setIcon(container, icon, title='') {
 	container.title = title;
-	container.innerHTML = icon;
+	let parsed = parsedIcons.get(icon);
+	if (parsed === undefined) {
+		parsed = document.createElement('template');
+		parsed.innerHTML = icon;
+		parsedIcons.set(icon, parsed);
+	}
+	container.replaceChildren(parsed.content.cloneNode(true));
 };
 
 function setImage(container, img, title='') {

@@ -10,7 +10,7 @@ from re import IGNORECASE, compile
 from threading import Lock
 from time import monotonic
 from typing import (Any, AsyncGenerator, Callable, Dict, Iterable, List,
-                    Sequence, Union)
+                    Mapping, Sequence, Union)
 
 from aiohttp import ContentTypeError
 from aiohttp.client_exceptions import ClientError
@@ -635,12 +635,19 @@ class ComicVine:
 
     async def fetch_volumes(
         self,
-        cv_ids: Sequence[Union[str, int]]
+        cv_ids: Sequence[Union[str, int]],
+        known_cover_links: Union[Mapping[int, str], None] = None
     ) -> List[VolumeMetadata]:
         """Get the metadata of the volumes, without their issues.
 
         Args:
             cv_ids (Sequence[Union[str, int]]): The CV IDs of the volumes.
+
+            known_cover_links (Union[Mapping[int, str], None], optional):
+                The CV ID of volumes mapped to the link of the cover that is
+                already stored. Covers that still have that link aren't
+                downloaded again, and get `None` as their cover.
+                Defaults to None.
 
         Raises:
             VolumeNotMatched: An ID doesn't map to any volume.
@@ -686,12 +693,14 @@ class ComicVine:
                     for batch in responses
                     for result in batch['results']
                 ]
+                known = known_cover_links or {}
                 cover_map: Dict[int, Any] = {
                     volume['comicvine_id']: session.get_content(
                         volume['cover_link'],
                         quiet_fail=True
                     )
                     for volume in batch_volumes
+                    if known.get(volume['comicvine_id']) != volume['cover_link']
                 }
 
                 # Fetch covers and add them to the volume info

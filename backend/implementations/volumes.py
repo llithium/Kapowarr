@@ -13,7 +13,7 @@ from io import BytesIO
 from os.path import dirname, exists, isdir, relpath, samefile
 from re import IGNORECASE, compile
 from time import time
-from typing import Any, Dict, List, Mapping, Set, Tuple, Union
+from typing import Any, Dict, Iterable, List, Mapping, Set, Tuple, Union
 
 from typing_extensions import assert_never
 
@@ -312,6 +312,14 @@ class Volume:
                 monitored, monitor_new_issues,
                 v.folder, root_folder,
                 last_cv_fetch,
+                IFNULL(
+                    (
+                        SELECT changed_at
+                        FROM volume_cover_sources
+                        WHERE volume_id = v.id
+                    ),
+                    last_cv_fetch
+                ) AS cover_version,
                 rf.folder AS root_folder_path,
                 (
                     SELECT COUNT(*)
@@ -1037,16 +1045,29 @@ class Library:
         if isinstance(filter, LibraryFilter):
             sql_filter = filter.value
         elif isinstance(filter, int):
-            sql_filter = f"WHERE comicvine_id = {filter}"
+            sql_filter = ''
+            _volume_ids = [
+                i for i in first_of_subarrays(get_db().execute(
+                    "SELECT id FROM volumes WHERE comicvine_id = ?;",
+                    (filter,)
+                ))
+                if _volume_ids is None or i in _volume_ids
+            ]
         else:
             sql_filter = ''
 
+        # Counting only the volumes asked for keeps searches fast in a big
+        # library, instead of counting every volume and then filtering.
+        issue_scope = joined_scope = ''
         if _volume_ids is not None:
             if not _volume_ids:
                 return []
             # IDs originate from SQLite; literals avoid its bound-variable limit.
-            id_filter = "id IN (" + ",".join(str(int(i)) for i in _volume_ids) + ")"
+            id_list = ",".join(str(int(i)) for i in _volume_ids)
+            id_filter = f"id IN ({id_list})"
             sql_filter += (" AND " if sql_filter else "WHERE ") + id_filter
+            issue_scope = f"WHERE volume_id IN ({id_list})"
+            joined_scope = f"WHERE i.volume_id IN ({id_list})"
 
         # Every count is computed once for all volumes with GROUP BY, instead of
         # with correlated subqueries that run again for each volume.
@@ -1060,6 +1081,7 @@ class Library:
                             AS issue_count_monitored,
                         MAX(date) AS last_issue_date
                     FROM issues
+                    {issue_scope}
                     GROUP BY volume_id
                 ),
                 downloaded_counts AS (
@@ -1072,6 +1094,7 @@ class Library:
                     FROM issues_files if
                     INNER JOIN issues i
                     ON i.id = if.issue_id
+                    {joined_scope}
                     GROUP BY i.volume_id
                 ),
                 file_sizes AS (
@@ -1083,6 +1106,7 @@ class Library:
                         ON i.id = if.issue_id
                         INNER JOIN files f
                         ON f.id = if.file_id
+                        {joined_scope}
                     )
                     GROUP BY volume_id
                 )
@@ -1091,7 +1115,7 @@ class Library:
                 title, year, publisher,
                 volume_number, {'description,' if include_description else ''}
                 monitored, monitor_new_issues,
-                folder, last_cv_fetch,
+                folder, last_cv_fetch, cover_version,
                 issue_count, issue_count_monitored,
                 issues_downloaded, issues_downloaded_monitored,
                 total_size
@@ -1102,6 +1126,7 @@ class Library:
                     v.volume_number, {'v.description,' if include_description else ''}
                     v.monitored, v.monitor_new_issues,
                     v.folder, v.last_cv_fetch,
+                    IFNULL(cs.changed_at, v.last_cv_fetch) AS cover_version,
                     IFNULL(ic.issue_count, 0) AS issue_count,
                     IFNULL(ic.issue_count_monitored, 0)
                         AS issue_count_monitored,
@@ -1117,6 +1142,8 @@ class Library:
                 ON dc.volume_id = v.id
                 LEFT JOIN file_sizes fs
                 ON fs.volume_id = v.id
+                LEFT JOIN volume_cover_sources cs
+                ON cs.volume_id = v.id
             )
             {sql_filter}
             ORDER BY {sort.value};
@@ -1407,6 +1434,10 @@ class Library:
                     "cover": vd["cover"]
                 }
             )
+            if vd["cover"]:
+                _record_cover_sources(
+                    cursor, ((volume_id, vd["cover_link"]),)
+                )
 
             cursor.executemany("""
                 INSERT INTO issues(
@@ -1556,6 +1587,31 @@ def determine_special_version(volume_id: int) -> SpecialVersion:
     return SpecialVersion.NORMAL
 
 
+def _record_cover_sources(
+    cursor: Any,
+    covers: Iterable[Tuple[int, str]]
+) -> None:
+    """Note where the stored covers came from and when they changed. The link
+    lets a refresh skip covers that didn't change, and the time is the version
+    of the cover that pages use so that browsers can keep it.
+
+    Args:
+        cursor (Any): The database cursor.
+        covers (Iterable[Tuple[int, str]]): The volume IDs with the link of
+            the cover that was just stored for them.
+    """
+    cursor.executemany("""
+        INSERT INTO volume_cover_sources(volume_id, cover_link, changed_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(volume_id) DO UPDATE SET
+            cover_link = excluded.cover_link,
+            changed_at = excluded.changed_at;
+        """,
+        ((volume_id, link, round(time())) for volume_id, link in covers)
+    )
+    return
+
+
 def refresh_and_scan(
     volume_id: Union[int, None] = None,
     update_websocket: bool = False,
@@ -1637,9 +1693,18 @@ def _refresh_metadata(
         return
 
     # Update volumes
+    # Covers whose link hasn't changed aren't downloaded and stored again.
+    # The daily refresh would otherwise fetch every cover in the library.
+    known_cover_links: Dict[int, str] = dict(cursor.execute("""
+        SELECT v.comicvine_id, cs.cover_link
+        FROM volume_cover_sources cs
+        INNER JOIN volumes v
+        ON v.id = cs.volume_id;
+    """).fetchall())
+
     cv = ComicVine()
     volume_datas = filtered_volume_datas = run(
-        cv.fetch_volumes(tuple(cv_to_id_fetch.keys()))
+        cv.fetch_volumes(tuple(cv_to_id_fetch.keys()), known_cover_links)
     )
 
     if not volume_id and allow_skipping:
@@ -1691,6 +1756,9 @@ def _refresh_metadata(
             for vd in volume_datas
         ))
 
+    # Only covers that were downloaded: unchanged ones weren't, and a failed
+    # download shouldn't replace a cover that is there with nothing.
+    new_covers = [vd for vd in volume_datas if vd["cover"]]
     cursor.executemany(
         """
         UPDATE volumes_covers
@@ -1702,8 +1770,12 @@ def _refresh_metadata(
             "volume_id": cv_to_id_fetch[vd["comicvine_id"]][0],
             "cover": vd["cover"]
         }
-            for vd in volume_datas
+            for vd in new_covers
         ))
+    _record_cover_sources(cursor, (
+        (cv_to_id_fetch[vd["comicvine_id"]][0], vd["cover_link"])
+        for vd in new_covers
+    ))
 
     commit()
 

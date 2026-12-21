@@ -326,9 +326,16 @@ def scan_files(
         )
     )
 
-    # Remove files from the database that aren't matched to anything anymore
+    # Remove files from the database that aren't matched to anything anymore.
+    # Only this volume's files can have lost their match in this scan.
     if del_unmatched_files:
-        FilesDB.delete_unmatched_files()
+        FilesDB.delete_unmatched_files(
+            set(current_issue_files.values())
+            | set(manually_matched_files.values())
+            | manually_matched_files_found
+            | set(manually_matched_general_files.values())
+            | manually_matched_general_files_found
+        )
 
     commit()
 
