@@ -877,8 +877,7 @@ main.library-browser .insp-section {
 	gap: 6px;
 }
 
-main.library-browser .insp-section h3,
-main.library-browser .insp-fold > summary {
+main.library-browser .insp-section h3 {
 	font-size: .7rem;
 	font-weight: 700;
 	letter-spacing: .06em;
@@ -949,14 +948,8 @@ main.library-browser .insp-naming.warn {
 	font-weight: 600;
 }
 
-main.library-browser .insp-rename summary {
-	font-size: .8rem;
-	color: var(--action-color);
-	cursor: pointer;
-}
-
-main.library-browser .insp-rename ul {
-	margin: 8px 0 0;
+main.library-browser .insp-rename {
+	margin: 4px 0 0;
 	padding: 0;
 	list-style: none;
 	display: grid;
@@ -981,32 +974,11 @@ main.library-browser .insp-rename li > span:last-child::before {
 	content: "→ ";
 }
 
-main.library-browser .insp-fold > summary {
-	display: flex;
-	justify-content: space-between;
-	cursor: pointer;
-	margin: 0;
-}
-
-main.library-browser .insp-fold-state {
-	text-transform: none;
-	letter-spacing: 0;
-	font-weight: 500;
-}
-
-main.library-browser .insp-fold[open] > summary {
-	margin-bottom: 4px;
-}
-
 main.library-browser .insp-check {
 	display: flex !important;
 	gap: 8px;
 	align-items: center;
 	font-weight: 500 !important;
-}
-
-main.library-browser .insp-danger > summary {
-	color: var(--error-color);
 }
 
 main.library-browser .insp-danger-button {

@@ -75,7 +75,15 @@ class UiTemplates(unittest.TestCase):
         ids = [el['id'] for el in page.select('[id]')]
         self.assertEqual(len(ids), len(set(ids)))
 
-    def test_add_page_adds_from_a_panel_with_downloads_folded_away(self):
+    def test_only_the_library_manage_menu_folds(self):
+        templates = Path(__file__).resolve().parents[2] / 'frontend' / 'templates'
+        folds = {
+            path.name: path.read_text(encoding='utf-8').count('<details')
+            for path in templates.glob('*.html')
+        }
+        self.assertEqual({k: v for k, v in folds.items() if v}, {'volumes.html': 1})
+
+    def test_add_page_adds_from_a_panel_with_downloads_in_view(self):
         from bs4 import BeautifulSoup
 
         frontend = Path(__file__).resolve().parents[2] / 'frontend'
@@ -86,7 +94,8 @@ class UiTemplates(unittest.TestCase):
         panel = page.select_one('#add-panel')
         for control in ('rootfolder-input', 'volumefolder-input', 'specialoverride-input', 'add-volume'):
             self.assertIsNotNone(panel.select_one(f'#{control}'), control)
-        downloads = panel.select_one('details.download-ui')
+        downloads = panel.select_one('.download-ui')
+        self.assertIsNone(page.find('details'))
         # One "Automatic downloads" choice replaced the three monitoring fields
         for control in ('auto-download-input', 'auto-search-input'):
             self.assertIsNotNone(downloads.select_one(f'#{control}'), control)

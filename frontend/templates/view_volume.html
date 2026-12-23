@@ -64,10 +64,10 @@
 							<a id="sp-cv" href="" target="_blank" rel="noopener">Comic Vine</a>
 							<button type="button" id="volume-monitor" class="sp-monitor download-ui"></button>
 						</div>
-						<details class="sp-about">
-							<summary>About this series</summary>
+						<div id="sp-about" class="sp-about hidden">
 							<div id="volume-description" class="description"></div>
-						</details>
+							<button type="button" id="sp-about-more" class="sp-link hidden" aria-controls="volume-description" aria-expanded="false">Show more</button>
+						</div>
 					</div>
 				</section>
 
@@ -199,14 +199,14 @@
 						<ul id="other-files" class="sp-files"></ul>
 					</section>
 
-					<details class="sp-section sp-fold sp-danger" id="sp-remove">
-						<summary><span>Remove from library</span></summary>
+					<section class="sp-section" id="sp-remove" aria-labelledby="sp-remove-title">
+						<h3 id="sp-remove-title">Remove from library</h3>
 						<label class="sp-check" for="delete-folder-input">
 							<input type="checkbox" id="delete-folder-input"><span>Also delete the folder and its files</span>
 						</label>
 						<button type="button" id="submit-delete" class="sp-danger-button">Remove this series</button>
 						<p id="delete-status" class="sp-status" role="status"></p>
-					</details>
+					</section>
 				</div>
 
 				<div id="panel-issue" role="tabpanel" aria-labelledby="tab-issue" class="hidden">

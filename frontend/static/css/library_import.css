@@ -25,23 +25,6 @@ main {
 	text-align: center;
 }
 
-#start-window details {
-	width: min(100%, 50rem);
-	padding: .85rem 1rem;
-	border: 1px solid var(--border-color);
-	border-radius: 4px;
-	background: var(--foreground-color);
-}
-
-#start-window summary {
-	cursor: pointer;
-	font-weight: 600;
-}
-
-#start-window details ul {
-	margin: 1rem 0 0 1.25rem;
-}
-
 #start-window > p,
 #start-window > ul {
 	max-width: 50rem;
@@ -83,9 +66,10 @@ main {
 	align-items: center;
 	gap: .75rem 1.5rem;
 	padding: 1rem;
-	border: 1px solid var(--border-color);
-	border-radius: 4px;
-	background: var(--foreground-color);
+}
+
+.scan-option + .scan-option {
+	border-top: 1px solid var(--border-color);
 }
 
 .scan-option h2,
@@ -102,11 +86,7 @@ main {
 }
 
 .scan-option select {
-	max-width: 17rem;
-}
-
-.primary-scan-option {
-	border-color: var(--accent-color);
+	width: 19rem;
 }
 
 .folder-filter {
@@ -130,24 +110,8 @@ main {
 
 .scan-options {
 	border: 1px solid var(--border-color);
-	border-radius: 4px;
+	border-radius: 6px;
 	background: var(--foreground-color);
-}
-
-.scan-options summary {
-	cursor: pointer;
-	padding: .85rem 1rem;
-	font-weight: 600;
-}
-
-.scan-options-content {
-	display: grid;
-	gap: .75rem;
-	padding: 0 .75rem .75rem;
-}
-
-.scan-options .scan-option {
-	padding: .75rem;
 }
 
 #folder-filter-error {
@@ -160,7 +124,6 @@ main {
 	}
 
 	.scan-option select {
-		max-width: none;
 		width: 100%;
 	}
 }
@@ -202,20 +165,19 @@ main {
 }
 
 .scan-tips {
-	padding: .75rem 1rem;
-	border: 1px solid var(--border-color);
-	border-radius: 6px;
-	background: var(--foreground-color);
-	font-size: .9rem;
+	width: min(100%, 44rem);
+	margin-top: .75rem;
+	font-size: .85rem;
 }
 
-.scan-tips summary {
-	cursor: pointer;
+.scan-tips h2 {
+	font-size: .9rem;
 	font-weight: 600;
 }
 
 .scan-tips ul {
-	margin: .75rem 0 0 1.25rem;
+	margin: .5rem 0 0;
+	padding-left: 1.1rem;
 	display: grid;
 	gap: .4rem;
 	color: var(--dimmed-text-color);
@@ -265,6 +227,7 @@ main.library-import:has(#inbox-window:not(.hidden)) {
 
 .li-header {
 	flex: none;
+	height: auto;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -835,11 +798,6 @@ button.li-result {
 	font-size: .8125rem;
 }
 
-.li-files summary {
-	cursor: pointer;
-	font-weight: 600;
-}
-
 .li-files-hint {
 	margin: 6px 0;
 	color: var(--dimmed-text-color);
@@ -856,6 +814,7 @@ button.li-result {
 
 .li-file {
 	width: 100%;
+	min-height: 32px;
 	display: flex;
 	justify-content: space-between;
 	gap: 10px;

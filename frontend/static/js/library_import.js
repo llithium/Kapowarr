@@ -41,8 +41,8 @@ const LIEls = {
 		pending_detail: document.querySelector('#pending-detail'),
 		use_group: document.querySelector('#use-for-group'),
 		use_file: document.querySelector('#use-for-file'),
-		files: document.querySelector('#group-files'),
-		files_summary: document.querySelector('#group-files-summary'),
+		files_title: document.querySelector('#group-files-title'),
+		files_hint: document.querySelector('#group-files-hint'),
 		file_list: document.querySelector('#group-file-list')
 	},
 	summary: {
@@ -754,7 +754,8 @@ function renderPanel() {
 	LIEls.panel.exclude.textContent = group.excluded ? 'Include in this import' : 'Leave out of this import';
 
 	// Files
-	LIEls.panel.files_summary.textContent = `Files in this series (${group.files.length})`;
+	LIEls.panel.files_title.textContent = `Files in this series (${group.files.length})`;
+	LIEls.panel.files_hint.classList.toggle('hidden', group.files.length === 1);
 	LIEls.panel.file_list.innerHTML = '';
 	group.files.forEach(file => {
 		const li = document.createElement('li');
@@ -780,7 +781,6 @@ function renderPanel() {
 		li.appendChild(button);
 		LIEls.panel.file_list.appendChild(li);
 	});
-	if (group.files.length === 1) LIEls.panel.files.open = false;
 
 	renderPending();
 };

@@ -240,10 +240,7 @@
 					<h3 id="insp-files-title">Files</h3>
 					<p id="insp-files" class="insp-files"></p>
 					<p id="insp-naming" class="insp-naming"></p>
-					<details id="insp-rename-details" class="insp-rename hidden">
-						<summary>Show the new names</summary>
-						<ul id="insp-rename-list"></ul>
-					</details>
+					<ul id="insp-rename-list" class="insp-rename hidden" aria-label="New file names"></ul>
 					<div class="insp-actions">
 						<button type="button" class="secondary-action" data-insp-action="rename">Rename files</button>
 						<button type="button" class="secondary-action" data-insp-action="convert">Convert</button>
@@ -251,8 +248,9 @@
 					</div>
 				</section>
 
-				<details class="insp-section insp-fold download-ui" id="insp-downloads">
-					<summary><span>Automatic downloads</span><span id="insp-downloads-state" class="insp-fold-state"></span></summary>
+				<section class="insp-section download-ui" id="insp-downloads" aria-labelledby="insp-downloads-title">
+					<h3 id="insp-downloads-title">Automatic downloads</h3>
+					<p id="insp-downloads-state" class="insp-files"></p>
 					<label for="insp-auto">What Kapowarr downloads by itself</label>
 					<div class="insp-inline">
 						<select id="insp-auto">
@@ -266,16 +264,16 @@
 					<div class="insp-actions">
 						<button type="button" class="secondary-action" data-insp-action="search">Auto download now</button>
 					</div>
-				</details>
+				</section>
 
-				<details class="insp-section insp-fold insp-danger" id="insp-remove">
-					<summary><span>Remove from library</span></summary>
+				<section class="insp-section" id="insp-remove" aria-labelledby="insp-remove-title">
+					<h3 id="insp-remove-title">Remove from library</h3>
 					<label class="insp-check" for="insp-delete-folder">
 						<input type="checkbox" id="insp-delete-folder">
 						<span>Also delete the folder and its files</span>
 					</label>
 					<button type="button" id="insp-remove-button" class="insp-danger-button" data-insp-action="delete">Remove</button>
-				</details>
+				</section>
 			</div>
 			<p id="insp-status" class="insp-status" role="status"></p>
 		</aside>

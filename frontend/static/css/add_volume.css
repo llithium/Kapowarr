@@ -386,23 +386,13 @@ main.add-page .ap-section {
 	border-bottom: 1px solid var(--border-color);
 }
 
-main.add-page .ap-section h3,
-main.add-page .ap-fold > summary {
+main.add-page .ap-section h3 {
 	margin-bottom: 2px;
 	color: var(--dimmed-text-color);
 	font-size: .7rem;
 	font-weight: 700;
 	letter-spacing: .06em;
 	text-transform: uppercase;
-}
-
-main.add-page .ap-fold > summary {
-	cursor: pointer;
-	margin-bottom: 0;
-}
-
-main.add-page .ap-fold[open] > summary {
-	margin-bottom: 4px;
 }
 
 main.add-page .ap-section label:not(.ap-check) {
