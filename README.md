@@ -81,19 +81,18 @@ Open <http://localhost:5656>. Run `python Kapowarr.py --help` for the port, data
 
 ## Build the Mac app yourself
 
-You need an Apple Silicon Mac, Apple's Command Line Tools (`xcode-select --install`) and Python 3.12 or newer.
+You need an Apple Silicon Mac, Apple's Command Line Tools (`xcode-select --install`) and Python 3.12 or newer (`brew install python`).
 
 ```sh
 git clone https://github.com/llithium/Kapowarr.git
 cd Kapowarr
-python3 -m venv build/macos-venv
-build/macos-venv/bin/python -m pip install -r packaging/macos/requirements.txt
-build/macos-venv/bin/python packaging/macos/build.py
+./build.sh            # builds dist/Kapowarr.app
+./build.sh install    # also copies it to /Applications
 ```
 
-This makes `dist/Kapowarr.app` and a DMG next to it. Quit Kapowarr if it's running, then drag the new app to **Applications**. An app you built yourself opens without the Privacy & Security step.
+Quit Kapowarr before you install over it. An app you built yourself opens without the Privacy & Security step, but macOS may ask again for access to your folders after a rebuild.
 
-To build a newer version later, run `git pull` and the last two commands again.
+To update later, run `git pull` and `./build.sh install` in the same folder. To make a DMG, see [the Mac app guide](docs/src/installation/macos_app.md#build-locally).
 
 ## Development
 
