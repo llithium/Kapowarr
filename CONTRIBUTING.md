@@ -36,8 +36,8 @@ Frontend tests require Node.js 22 or newer and no additional packages:
 node --test tests/frontend/frontend.test.cjs
 ```
 
-Container publication runs the reusable test workflow first, including Python
-3.8 through 3.13, type checking, and frontend tests.
+Pull requests to `main` run the test workflow on Python 3.8 through 3.15, with
+type checking and frontend tests, and build the Mac app.
 
 ### IDE
 

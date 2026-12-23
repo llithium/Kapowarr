@@ -143,6 +143,8 @@ def main() -> None:
         run('codesign', '--force', '--sign', identity, *signing_options, str(framework))
     run('codesign', '--force', '--sign', identity, *signing_options, str(app))
     run('codesign', '--verify', '--deep', '--strict', str(app))
+    # Stop here if the app can't start, e.g. with an unsupported Python.
+    run(str(resources / 'server' / 'kapowarr-server'), '--check-bundle')
 
     name = f'Kapowarr-{version}-macOS-arm64'
     zip_path = DIST / f'{name}.zip'

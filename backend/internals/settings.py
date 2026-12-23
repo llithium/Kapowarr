@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 
-from dataclasses import _MISSING_TYPE, asdict, dataclass, field
+from dataclasses import MISSING, asdict, dataclass, field
 from functools import lru_cache
 from logging import INFO
 from os import urandom
@@ -335,14 +335,11 @@ class Settings(metaclass=Singleton):
         Returns:
             Any: The default value.
         """
-        if not isinstance(
-            SettingsValues.__dataclass_fields__[key].default_factory,
-            _MISSING_TYPE
-        ):
-            return SettingsValues.__dataclass_fields__[key].default_factory()
+        setting = SettingsValues.__dataclass_fields__[key]
+        if setting.default_factory is not MISSING:
+            return setting.default_factory()
 
-        else:
-            return SettingsValues.__dataclass_fields__[key].default
+        return setting.default
 
     def reset(self, key: str, from_public: bool) -> None:
         """Reset the value of the key to the default value.

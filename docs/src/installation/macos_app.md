@@ -55,10 +55,13 @@ This applies to downloaded releases; a locally built app normally opens directly
 ## Build locally
 
 Building requires Apple's Command Line Tools and Python 3.12 or newer on an
-Apple Silicon Mac. Using the finished app does not require either.
+Apple Silicon Mac. Using the finished app does not require either. Build from a
+Git clone, because the app records the commit it was built from.
 
 ```sh
-python3.12 -m venv build/macos-venv
+git clone https://github.com/llithium/Kapowarr.git
+cd Kapowarr
+python3 -m venv build/macos-venv
 build/macos-venv/bin/python -m pip install -r packaging/macos/requirements.txt
 build/macos-venv/bin/python packaging/macos/build.py
 build/macos-venv/bin/python packaging/macos/smoke_test.py dist/Kapowarr.app
@@ -66,8 +69,10 @@ build/macos-venv/bin/python packaging/macos/browser_lifetime_test.py dist/Kapowa
 ```
 
 The build produces `dist/Kapowarr.app`, an app ZIP, a drag-to-Applications DMG,
-and `dist/SHA256SUMS.txt`. It downloads a pinned, checksum-verified archive from
-RARLAB and includes only the redistributable UnRAR executable and its notices.
+and `dist/SHA256SUMS.txt`. It stops with an error if the finished app can't load.
+The last two commands are optional, longer tests. The build downloads a pinned,
+checksum-verified archive from RARLAB and includes only the redistributable UnRAR
+executable and its notices.
 The proprietary RAR compressor is not included.
 
 The smoke test uses a temporary database, a separate local port, and a command
@@ -95,5 +100,9 @@ Pull requests and manual runs provide the ZIP and DMG in the run's
 To publish a separately named release, push a new tag beginning with `mac-v`,
 for example `mac-v1.3.2.1`. Each tag must be new. The workflow runs the
 backend tests, builds the app, checks the app lifecycle and code signature,
-then publishes the installers and checksums. Other Kapowarr release tags and
-the Docker workflow are independent of the Mac release tags.
+then publishes the installers and checksums. Other Kapowarr release tags don't
+start this workflow.
+
+GitHub sometimes has no Apple Silicon machine free. It then cancels the run after
+about 15 minutes without starting it, which shows up as a failed or cancelled
+**macOS app** check. Re-run it later or [build locally](#build-locally).
