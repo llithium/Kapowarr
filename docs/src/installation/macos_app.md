@@ -61,16 +61,26 @@ Git clone, because the app records the commit it was built from.
 ```sh
 git clone https://github.com/llithium/Kapowarr.git
 cd Kapowarr
-python3 -m venv build/macos-venv
-build/macos-venv/bin/python -m pip install -r packaging/macos/requirements.txt
+./build.sh            # builds dist/Kapowarr.app and a ZIP
+./build.sh install    # also copies the app to /Applications
+```
+
+The script uses your default `python3`, or another installed version if that one
+is too old. Set `PYTHON` to choose one, as in `PYTHON=python3.13 ./build.sh`. It
+keeps its Python packages in `build/macos-venv` and rebuilds that folder when you
+change Python versions.
+
+After running it once, you can also make the drag-to-Applications DMG and run two
+longer tests of the finished app:
+
+```sh
 build/macos-venv/bin/python packaging/macos/build.py
 build/macos-venv/bin/python packaging/macos/smoke_test.py dist/Kapowarr.app
 build/macos-venv/bin/python packaging/macos/browser_lifetime_test.py dist/Kapowarr.app
 ```
 
-The build produces `dist/Kapowarr.app`, an app ZIP, a drag-to-Applications DMG,
-and `dist/SHA256SUMS.txt`. It stops with an error if the finished app can't load.
-The last two commands are optional, longer tests. The build downloads a pinned,
+The output goes in `dist`, with checksums in `dist/SHA256SUMS.txt`. The build
+stops with an error if the finished app can't load. It downloads a pinned,
 checksum-verified archive from RARLAB and includes only the redistributable UnRAR
 executable and its notices.
 The proprietary RAR compressor is not included.
