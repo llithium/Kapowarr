@@ -68,11 +68,9 @@ const library_els = {
 		undo: document.querySelector('#insp-undo'),
 		files: document.querySelector('#insp-files'),
 		naming: document.querySelector('#insp-naming'),
-		rename_details: document.querySelector('#insp-rename-details'),
 		rename_list: document.querySelector('#insp-rename-list'),
 		downloads_state: document.querySelector('#insp-downloads-state'),
 		auto: document.querySelector('#insp-auto'),
-		remove: document.querySelector('#insp-remove'),
 		delete_folder: document.querySelector('#insp-delete-folder'),
 		remove_button: document.querySelector('#insp-remove-button'),
 		status: document.querySelector('#insp-status')
@@ -598,7 +596,7 @@ function renderNaming(previews) {
 	insp.naming.classList.toggle('warn', count > 0);
 	if (count === 0) {
 		insp.naming.textContent = 'All files follow your naming.';
-		insp.rename_details.classList.add('hidden');
+		insp.rename_list.classList.add('hidden');
 		return;
 	}
 	insp.naming.textContent = count === 1
@@ -613,12 +611,12 @@ function renderNaming(previews) {
 		item.append(from, to);
 		insp.rename_list.appendChild(item);
 	}
-	insp.rename_details.classList.remove('hidden');
+	insp.rename_list.classList.remove('hidden');
 }
 
 function checkNaming(ids, request) {
 	const insp = library_els.inspector;
-	insp.rename_details.classList.add('hidden');
+	insp.rename_list.classList.add('hidden');
 	insp.naming.classList.remove('warn');
 	if (ids.length > 20) {
 		insp.naming.textContent = 'Select 20 series or fewer to check their file names.';
@@ -643,6 +641,8 @@ function renderInspector() {
 	// Keep a result message while the same series stay selected.
 	const key = volumes.map(v => v.id).sort((a, b) => a - b).join(',');
 	if (key !== inspectorSelectionKey && !inspectorBusy) setInspectorStatus('');
+	// Deleting files is chosen per selection, never carried over to the next.
+	if (key !== inspectorSelectionKey) insp.delete_folder.checked = false;
 	inspectorSelectionKey = key;
 
 	if (!volumes.length) {
@@ -721,9 +721,13 @@ function renderInspector() {
 
 	// Downloads and removal
 	const monitored = volumes.filter(v => v.monitored).length;
-	insp.downloads_state.textContent = single
-		? (monitored ? 'On' : 'Off')
-		: (monitored === 0 ? 'Off for all' : `On for ${monitored} of ${volumes.length}`);
+	// The menu below can't show a mix or hand-picked issues, so say it in words.
+	const setDownloadsState = text => {
+		insp.downloads_state.textContent = text;
+		insp.downloads_state.classList.toggle('hidden', !text);
+	};
+	setDownloadsState(single ? ''
+		: monitored === 0 ? 'Off for all of them.' : `On for ${monitored} of ${volumes.length}.`);
 	insp.auto.value = monitored ? 'missing' : 'off';
 	insp.remove_button.textContent = single ? 'Remove this series' : `Remove ${volumes.length} series`;
 
@@ -737,9 +741,7 @@ function renderInspector() {
 			insp.cv.href = inspectorData.site_url;
 			insp.cv.classList.toggle('hidden', !inspectorData.site_url);
 			const auto = inspectorData.auto_download || 'off';
-			insp.downloads_state.textContent = {
-				off: 'Off', new: 'New issues', missing: 'Missing and new', custom: 'Picked issues'
-			}[auto];
+			setDownloadsState(auto === 'custom' ? 'Downloads the issues you picked on the series page.' : '');
 			if (auto !== 'custom') insp.auto.value = auto;
 			if (!inspectorData.special_version_locked)
 				insp.edition.querySelector('option[value="auto"]').textContent =
@@ -795,7 +797,6 @@ function runAction(api_key, action, args={}) {
 		if (action === 'delete') {
 			selectedVolumes.clear();
 			inspectorSelectionKey = '';
-			library_els.inspector.remove.open = false;
 			library_els.inspector.delete_folder.checked = false;
 		}
 		setInspectorBusy(false);

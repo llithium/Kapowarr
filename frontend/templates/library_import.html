@@ -39,49 +39,46 @@
 		<h1>Import files</h1>
 		<p class="intro">Kapowarr looks for comic files that aren't in your library yet, matches them to Comic Vine, and lets you fix anything it couldn't match before a file moves.</p>
 		<section class="scan-setup" aria-labelledby="scan-scope-heading">
-			<div class="scan-option primary-scan-option">
-				<div>
-					<h2 id="scan-scope-heading">Where should Kapowarr look?</h2>
-					<p>Managed volume folders are skipped. Files in root folders and unmanaged subfolders are included.</p>
+			<div class="scan-options">
+				<div class="scan-option primary-scan-option">
+					<div>
+						<h2 id="scan-scope-heading">Where should Kapowarr look?</h2>
+						<p>Managed volume folders are skipped. Files in root folders and unmanaged subfolders are included.</p>
+					</div>
+					<label for="target-input" class="visually-hidden">Scan location</label>
+					<select id="target-input">
+						<option value="true">All root folders (recommended)</option>
+						<option value="false">Choose a folder or pattern</option>
+					</select>
+					<div class="folder-filter">
+						<p class="error hidden" id="folder-filter-error">Enter a folder or pattern inside a configured root folder.</p>
+						<label for="folder-filter-input">Folder or pattern</label>
+						<input type="text" id="folder-filter-input" placeholder="Example: /comics/Star Wars*">
+					</div>
 				</div>
-				<label for="target-input" class="visually-hidden">Scan location</label>
-				<select id="target-input">
-					<option value="true">All root folders (recommended)</option>
-					<option value="false">Choose a folder or pattern</option>
-				</select>
-				<div class="folder-filter">
-					<p class="error hidden" id="folder-filter-error">Enter a folder or pattern inside a configured root folder.</p>
-					<label for="folder-filter-input">Folder or pattern</label>
-					<input type="text" id="folder-filter-input" placeholder="Example: /comics/Star Wars*">
+				<div class="scan-option">
+					<div><label for="limit-input">How much should this scan include?</label><p>Smaller scans finish sooner and use fewer Comic Vine lookups.</p></div>
+					<select id="limit-input"><option value="1">1 folder</option><option value="5">5 folders</option><option value="20" selected>20 folders (recommended)</option><option value="100">100 folders</option><option value="500">500 folders</option></select>
+				</div>
+				<div class="scan-option">
+					<div><label for="folder-input">Are issues stored one folder at a time?</label><p>Use this only when each individual issue has its own folder.</p></div>
+					<select id="folder-input"><option value="false" selected>No, count each comic folder</option><option value="true">Yes, count each parent folder</option></select>
+				</div>
+				<div class="scan-option">
+					<div><label for="lang-input">Which Comic Vine releases should match?</label><p>Keep English-only on unless you want translated editions.</p></div>
+					<select id="lang-input"><option value="true" selected>English releases only (recommended)</option><option value="false">Any language</option></select>
 				</div>
 			</div>
-			<details class="scan-options">
-				<summary>Scan options</summary>
-				<div class="scan-options-content">
-					<div class="scan-option">
-						<div><label for="limit-input">How much should this scan include?</label><p>Smaller scans finish sooner and use fewer Comic Vine lookups.</p></div>
-						<select id="limit-input"><option value="1">1 folder</option><option value="5">5 folders</option><option value="20" selected>20 folders (recommended)</option><option value="100">100 folders</option><option value="500">500 folders</option></select>
-					</div>
-					<div class="scan-option">
-						<div><label for="folder-input">Are issues stored one folder at a time?</label><p>Use this only when each individual issue has its own folder.</p></div>
-						<select id="folder-input"><option value="false" selected>No, count each comic folder</option><option value="true">Yes, count each parent folder</option></select>
-					</div>
-					<div class="scan-option">
-						<div><label for="lang-input">Which Comic Vine releases should match?</label><p>Keep English-only on unless you want translated editions.</p></div>
-						<select id="lang-input"><option value="true" selected>English releases only (recommended)</option><option value="false">Any language</option></select>
-					</div>
-				</div>
-			</details>
-			<details class="scan-tips">
-				<summary>How matching works</summary>
-				<ul>
-					<li>Tagged CBZ/ZIP files are matched from the Comic Vine ID in their ComicInfo.xml first, then by title.</li>
-					<li>Series already in your library are checked before a new Comic Vine search.</li>
-					<li>Comic Vine lists standard volumes, collected editions, one-shots and hardcovers separately, so check guesses before importing.</li>
-					<li>Import no more than about 50 new series at once to stay under Comic Vine's rate limit.</li>
-				</ul>
-			</details>
 			<button id="run-import-button" class="primary-action">Scan for new files</button>
+		</section>
+		<section class="scan-tips" aria-labelledby="scan-tips-heading">
+			<h2 id="scan-tips-heading">How matching works</h2>
+			<ul>
+				<li>Tagged CBZ/ZIP files are matched from the Comic Vine ID in their ComicInfo.xml first, then by title.</li>
+				<li>Series already in your library are checked before a new Comic Vine search.</li>
+				<li>Comic Vine lists standard volumes, collected editions, one-shots and hardcovers separately, so check guesses before importing.</li>
+				<li>Import no more than about 50 new series at once to stay under Comic Vine's rate limit.</li>
+			</ul>
 		</section>
 	</div>
 	<div id="loading-window" class="hidden"></div>
@@ -186,11 +183,11 @@
 						</div>
 					</section>
 
-					<details class="li-files" id="group-files">
-						<summary id="group-files-summary"></summary>
-						<p class="li-files-hint">Select one file to match it on its own.</p>
+					<section class="li-files" aria-labelledby="group-files-title">
+						<h3 id="group-files-title" class="li-card-label"></h3>
+						<p id="group-files-hint" class="li-files-hint">Select one file to match it on its own.</p>
 						<ul id="group-file-list"></ul>
-					</details>
+					</section>
 				</div>
 			</aside>
 		</div>

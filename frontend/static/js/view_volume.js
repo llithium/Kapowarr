@@ -19,7 +19,9 @@ const ViewEls = {
 		chips: document.querySelector('#sp-chips'),
 		path: document.querySelector('#volume-path'),
 		cv: document.querySelector('#sp-cv'),
-		description: document.querySelector('#volume-description')
+		about: document.querySelector('#sp-about'),
+		description: document.querySelector('#volume-description'),
+		about_more: document.querySelector('#sp-about-more')
 	},
 	vol_edit: {
 		form: document.querySelector('#sp-form'),
@@ -361,13 +363,33 @@ function fillHeader(data, api_key) {
 	ViewEls.vol_data.path.title = data.folder;
 	ViewEls.vol_data.cv.href = data.site_url || '#';
 	ViewEls.vol_data.cv.classList.toggle('hidden', !data.site_url);
-	ViewEls.vol_data.description.innerHTML = data.description || '<p>No description.</p>';
+	ViewEls.vol_data.description.innerHTML = data.description || '';
+	ViewEls.vol_data.about.classList.toggle('hidden', !ViewEls.vol_data.description.textContent.trim());
 
 	ViewEls.vol_data.monitor.onclick = () => {
 		openPanel('series');
 		document.querySelector('#sp-auto').scrollIntoView({block: 'nearest', behavior: 'smooth'});
 	};
 	renderAutoDownload();
+}
+
+// The description shows its first lines. The button is only there when the
+// text is longer than that, which depends on the width of the page.
+function setAboutExpanded(expanded) {
+	const {about, about_more, description} = ViewEls.vol_data;
+	about.classList.toggle('expanded', expanded);
+	about_more.textContent = expanded ? 'Show less' : 'Show more';
+	about_more.setAttribute('aria-expanded', String(expanded));
+	if (!expanded) description.scrollTop = 0;
+	updateAboutClip();
+}
+
+function updateAboutClip() {
+	const {about, about_more, description} = ViewEls.vol_data;
+	if (about.classList.contains('expanded')) return;
+	const clipped = description.scrollHeight > description.clientHeight + 1;
+	about.classList.toggle('clipped', clipped);
+	about_more.classList.toggle('hidden', !clipped);
 }
 
 //
@@ -387,6 +409,7 @@ function loadSeries(api_key) {
 		if (selectedIssueId !== null) showIssue(selectedIssueId, api_key, false);
 		mapButtons(volume_id);
 		hide([ViewEls.views.loading], [ViewEls.views.main]);
+		updateAboutClip();
 	});
 }
 
@@ -1259,6 +1282,9 @@ usingApiKey()
 
 	document.querySelector('#match-save').onclick = () => saveMatches(api_key);
 	document.querySelector('#match-undo').onclick = renderMatches;
+	ViewEls.vol_data.about_more.onclick = () =>
+		setAboutExpanded(!ViewEls.vol_data.about.classList.contains('expanded'));
+	window.addEventListener('resize', updateAboutClip);
 	document.querySelector('#submit-delete').onclick = () => deleteVolume(api_key);
 
 	ViewEls.issues_list.addEventListener('click', event => {
