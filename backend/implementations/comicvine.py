@@ -37,6 +37,7 @@ from backend.implementations.volume_search import (VolumeQuery,
                                                    has_good_title,
                                                    is_foreign_edition,
                                                    parse_volume_query,
+                                                   put_series_parts_first,
                                                    rank_volumes,
                                                    separate_joined_words)
 from backend.internals.db import get_db
@@ -1029,8 +1030,10 @@ class ComicVine:
                 expand_abbreviation(parsed_query.title)
                 or separate_joined_words(parsed_query.title)
             )
+            other_title_is_good = False
             if other_title != parsed_query.title:
                 add_results(await self.__search_query(other_title))
+                other_title_is_good = has_good_title(parsed_query, ranked)
 
             if parsed_query.full_title and not any(
                 volume['match'] == VolumeMatch.EXACT.value
@@ -1043,7 +1046,10 @@ class ComicVine:
             misspelled_word = get_misspelled_word(
                 parsed_query.title, list(found.values())
             )
-            if misspelled_word and not has_match(VolumeMatch.EXACT):
+            if has_match(VolumeMatch.EXACT) or other_title_is_good:
+                pass
+
+            elif misspelled_word:
                 # The typo is in one half of the word, so the other half finds
                 # the title
                 length = max(
@@ -1058,10 +1064,10 @@ class ComicVine:
                         misspelled_word[-length:]
                     ))
 
-            elif has_match(VolumeMatch.EXACT):
-                pass
-
-            elif len(parsed_query.title.split()) == 2:
+            elif (
+                len(parsed_query.title.split()) == 2
+                and not has_good_title(parsed_query, ranked)
+            ):
                 # It could be one word ("Dare Devil")
                 add_results(await self.__search_query(
                     ''.join(parsed_query.title.split())
@@ -1083,7 +1089,9 @@ class ComicVine:
         if not ranked:
             return []
 
-        return self.__mark_already_added(ranked)
+        return self.__mark_already_added(
+            put_series_parts_first(parsed_query, ranked)
+        )
 
     async def filenames_to_cvs(
         self,

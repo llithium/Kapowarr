@@ -56,24 +56,25 @@ _foreign_publishers = {
     'bunte dimensionen', 'carlsen comics', 'centerforlaget',
     'classics williams', 'comicplus', 'comics centrum', 'comix art', 'crew',
     'cross cult', 'daewon ci', 'dani books', 'dargaud', 'dargaud benelux',
-    'darkwood', 'de vliegende hollander', 'delcourt', 'dino comics', 'dupuis',
-    'edifumetto', 'egmont comics', 'egmont ehapa', 'egmont estonia',
-    'egmont publishing a s', 'elvifrance', 'enterbrain', 'epix', 'epucol',
-    'extrem erfolgreich enterprises', 'fibra', 'fluide glacial',
-    'fujimi shobo', 'futabasha', 'futuropolis', 'g floy studio',
-    'geillustreerde pers', 'glenat spain', 'goldmann', 'haksan', 'hakusensha',
-    'hemmets journal ab', 'heyne', 'hicomics', 'hjemmet', 'houbunsha',
-    'jade dynasty', 'juniorpress bv', 'kadokawa shoten', 'kennes', 'kobunsha',
-    'kodansha', 'kult editionen', 'le lombard', 'le temeraire',
-    'leed publishing', 'les humanoides associes', 'media factory',
-    'mg publishing', 'nasha idea', 'nihon bungeisha', 'ovni press',
-    'panini comics', 'pika edition', 'planeta deagostini', 'play press',
-    'reprodukt', 'sage sagedition', 'saldapress', 'salleck publications',
-    'sandawe', 'satellitforlaget', 'semic', 'semic press', 'semic press ab',
-    'semic sa', 'shogakukan', 'shonen gahosha', 'shueisha', 'siam inter',
-    'silvester strips', 'soleil', 'splitter', 'system comics', 'takeshobo',
-    'tm semic', 'tokyopop gmbh', 'tong li', 'unicorn comics cz',
-    'urban comics', 'vjesnik', 'volksverlag'
+    'darkwood', 'de vliegende hollander', 'debols llo', 'delcourt',
+    'dino comics', 'dupuis', 'edifumetto', 'egmont comics', 'egmont ehapa',
+    'egmont estonia', 'egmont publishing a s', 'elvifrance', 'enterbrain',
+    'epix', 'epucol', 'extrem erfolgreich enterprises', 'fibra',
+    'fluide glacial', 'fujimi shobo', 'futabasha', 'futuropolis',
+    'g floy studio', 'geillustreerde pers', 'glenat spain', 'goldmann',
+    'haksan', 'hakusensha', 'hemmets journal ab', 'heyne', 'hicomics',
+    'hjemmet', 'houbunsha', 'id komiks', 'jade dynasty', 'juniorpress bv',
+    'kadokawa shoten', 'kennes', 'kobunsha', 'kodansha', 'kult editionen',
+    'le lombard', 'le temeraire', 'leed publishing', 'les humanoides associes',
+    'media factory', 'mg publishing', 'nasha idea', 'nihon bungeisha',
+    'ovni press', 'panini comics', 'pika edition', 'planeta deagostini',
+    'play press', 'reprodukt', 'sage sagedition', 'saldapress',
+    'salleck publications', 'sandawe', 'satellitforlaget', 'semic',
+    'semic press', 'semic press ab', 'semic sa', 'shogakukan',
+    'shonen gahosha', 'shueisha', 'siam inter', 'silvester strips', 'soleil',
+    'splitter', 'system comics', 'takeshobo', 'tm semic', 'tokyopop gmbh',
+    'tong li', 'unicorn comics cz', 'urban comics', 'vjesnik', 'volksverlag',
+    'white unicorn'
 }
 _foreign_publisher_words = {
     'brasil', 'ediciones', 'editora', 'editore', 'editorial', 'editoriale',
@@ -105,7 +106,7 @@ _foreign_edition_regex = compile(
     r'language|wing|version)\b|'
     rf'\bpublished in (?:{_countries}|{_languages})\b|'
     rf'\bfrom (?:{_countries})\.?$|'
-    r'\bproper (?:chinese|japanese|korean) title\b)|'
+    r'\bproper (?:chinese|japanese|korean|russian) title\b)|'
     rf'^(?:{_languages})(?: \w+)? (?:series|comics?|title)\.?$',
     IGNORECASE
 )
@@ -568,20 +569,51 @@ def rank_volumes(
         ))
 
     rated.sort(key=lambda r: r[:2])
-    result: List[VolumeMetadata] = [r[2] for r in rated] # type: ignore
+    return [r[2] for r in rated] # type: ignore
 
-    if query.year is None and not any(
-        volume['match'] == VolumeMatch.EXACT.value for volume in result
+
+def put_series_parts_first(
+    query: VolumeQuery,
+    volumes: List[VolumeMetadata]
+) -> List[VolumeMetadata]:
+    """Some series don't have a volume with just their name, but a set of
+    volumes with each their own subtitle, like "Hellboy: Seed of Destruction".
+    If that is what is searched for, put those first, in order of release.
+
+    Args:
+        query (VolumeQuery): What is searched for.
+        volumes (List[VolumeMetadata]): The ranked search results.
+
+    Returns:
+        List[VolumeMetadata]: The search results, with the volumes that are a
+            part of the series noted as an exact match.
+    """
+    if query.year is not None or any(
+        volume['match'] == VolumeMatch.EXACT.value
+        and volume['issue_count'] > 1
+        for volume in volumes
     ):
-        # The series is a set of volumes with each their own subtitle, like
-        # "Hellboy: Seed of Destruction". Start with the first ones.
-        title_key = _get_key_words(query.title)
-        result.sort(key=lambda volume: (
-            (0, volume['year'] or 9999)
-            if volume['match'] == VolumeMatch.CLOSE.value
+        return volumes
+
+    title_key = _get_key_words(query.title)
+    parts: Dict[Union[str, None], List[VolumeMetadata]] = {}
+    for volume in volumes:
+        if (
+            volume['match'] == VolumeMatch.CLOSE.value
             and volume['issue_count'] > 1
             and _get_key_words(volume['title'])[:len(title_key)] == title_key
-            else (1, 0)
-        ))
+        ):
+            parts.setdefault(volume['publisher'], []).append(volume)
 
-    return result
+    series = max(parts.values(), key=len, default=[])
+    if len(series) < 3:
+        return volumes
+
+    series_ids = {volume['comicvine_id'] for volume in series}
+    return [
+        *(
+            {**volume, 'match': VolumeMatch.EXACT.value}
+            for volume in sorted(series, key=lambda v: v['year'] or 9999)
+        ),
+        *(v for v in volumes if v['comicvine_id'] not in series_ids)
+    ] # type: ignore

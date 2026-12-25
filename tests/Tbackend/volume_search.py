@@ -271,16 +271,40 @@ class FindVolumes(unittest.TestCase):
         self.assertEqual({r['match'] for r in results[1:]}, {'foreign'})
         self.assertEqual(len(self.calls), 2)
 
-    def test_volumes_with_subtitles_start_with_the_first_one(self):
-        results = self.find('hellboy', lambda *_: [
-            raw_volume(1, 'Hellboy Omnibus', 2018, 4),
-            raw_volume(2, 'Hellboy: Seed of Destruction', 1994, 4),
-            raw_volume(3, 'Hellboy: The Corpse', 1990, 1),
-            raw_volume(4, 'Young Hellboy', 1980, 4)
-        ])
+    def test_series_made_of_subtitled_volumes(self):
+        parts = [
+            raw_volume(2, 'Sin City: A Dame to Kill For', 1993, 6),
+            raw_volume(3, 'Sin City: Hell and Back', 1999, 9),
+            raw_volume(1, 'Sin City: The Hard Goodbye', 1991, 13),
+            raw_volume(4, 'Sin City: Silent Night', 1995, 1),
+            raw_volume(5, 'Sin City', 1973, 1, 'Cozmic Comics'),
+            raw_volume(6, 'Sin City Angels', 1980, 2, 'Eros Comix')
+        ]
+        results = self.find('sin city', lambda *_: parts)
         self.assertEqual(
-            [r['comicvine_id'] for r in results][:2], [2, 1]
+            [r['comicvine_id'] for r in results][:4], [1, 2, 3, 5]
         )
+        self.assertEqual(
+            [r['match'] for r in results], ['exact'] * 4 + ['close'] * 2
+        )
+
+        # The volume with just the name is what is meant if it is a real one
+        _volume_search_cache.clear()
+        results = self.find('sin city', lambda *_: [
+            *parts, raw_volume(7, 'Sin City', 2000, 20)
+        ])
+        self.assertEqual(results[0]['comicvine_id'], 7)
+
+    def test_no_needless_requests_after_a_good_match(self):
+        results = self.find('genn13', lambda path, params: {
+            'genn 13': [raw_volume(1, 'Gen 13', 1995, 80)]
+        }.get(params.get('query'), []))
+        self.assertEqual(results[0]['comicvine_id'], 1)
+        self.assertEqual(len(self.calls), 2)
+
+        self.calls.clear()
+        self.find('lady deth', lambda *_: [raw_volume(1, 'Lady Death')])
+        self.assertEqual(len(self.calls), 1)
 
     def test_words_that_belong_together(self):
         results = self.find('dare devil', lambda path, params: {
