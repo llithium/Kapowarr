@@ -790,6 +790,13 @@ class IssueMetadata(TypedDict):
     description: str
 
 
+class VolumeMatch(BaseEnum):
+    "How well the title of a search result fits the title searched for"
+    EXACT = "exact"
+    CLOSE = "close"
+    LOOSE = "loose"
+
+
 class VolumeMetadata(TypedDict):
     comicvine_id: int
     title: str
@@ -804,6 +811,8 @@ class VolumeMetadata(TypedDict):
     issue_count: int
     translated: bool
     already_added: Union[int, None]
+    match: Union[str, None]
+    "Value of `VolumeMatch`, only set for ranked search results"
     issues: Union[List[IssueMetadata], None]
 
 

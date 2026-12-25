@@ -987,7 +987,7 @@ def api_library_import():
 def api_volumes_search():
     if request.method == 'GET':
         query = extract_key(request, 'query')
-        search_results = run(ComicVine().search_volumes(query))
+        search_results = run(ComicVine().find_volumes(query))
         for r in search_results:
             del r["cover"] # type: ignore
         return return_api(search_results)

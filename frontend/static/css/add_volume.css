@@ -149,7 +149,7 @@ main.add-page .filter-bar {
 }
 
 main.add-page .ap-count {
-	margin-right: auto;
+	flex-basis: 100%;
 	color: var(--dimmed-text-color);
 	font-size: .85rem;
 	font-weight: 600;
@@ -166,7 +166,26 @@ main.add-page .filter-bar select {
 	font-size: .8rem;
 }
 
+main.add-page .filter-bar select.hidden {
+	display: none;
+}
+
 /* Results */
+main.add-page .result-group {
+	margin: 14px 0 2px;
+	color: var(--dimmed-text-color);
+	font-size: .8rem;
+	font-weight: 650;
+}
+
+main.add-page .filter-bar + .result-group {
+	margin-top: 4px;
+}
+
+main.add-page .result-group.hidden {
+	display: none;
+}
+
 main.add-page button.search-entry {
 	display: grid;
 	grid-template-columns: 64px minmax(0, 1fr);
@@ -518,10 +537,6 @@ main.add-page .ap-status:empty {
 	main.add-page .filter-bar select {
 		flex: 1 1 40%;
 		max-width: none;
-	}
-
-	main.add-page .ap-count {
-		flex-basis: 100%;
 	}
 }
 

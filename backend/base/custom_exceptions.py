@@ -817,7 +817,27 @@ class MetadataSourceRateLimitReached(KapowarrException):
 
 
 # ComicVine remains the metadata source used by the fork's enhanced importer.
+class MetadataSourceUnreachable(MetadataSourceRateLimitReached):
+    """The metadata source couldn't be reached or gave an invalid response. Is
+    handled like a reached rate limit: skip it for now and try again later."""
+
+    def __init__(self) -> None:
+        LOGGER.warning(
+            "Couldn't reach the metadata source"
+        )
+        return
+
+    @property
+    def api_response(self) -> ApiResponse:
+        return {
+            "code": 503,
+            "error": self.__class__.__name__,
+            "result": {}
+        }
+
+
 CVRateLimitReached = MetadataSourceRateLimitReached
+CVUnreachable = MetadataSourceUnreachable
 DownloadLimitReached = DownloadServiceRateLimitReached
 LinkBroken = DownloadLinkBroken
 DownloadNotFound = DownloadQueueEntryNotFound
