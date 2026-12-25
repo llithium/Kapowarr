@@ -30,7 +30,35 @@ _articles = {'the', 'a', 'an', 'and'}
 _match_order = {
     VolumeMatch.EXACT: 0,
     VolumeMatch.CLOSE: 1,
-    VolumeMatch.LOOSE: 2
+    VolumeMatch.FOREIGN: 2,
+    VolumeMatch.LOOSE: 3
+}
+
+# Used a lot, but unknown to ComicVine: these volumes don't have it as an alias
+_abbreviations = {
+    'asm': 'amazing spider-man',
+    'gotg': 'guardians of the galaxy',
+    'mmpr': 'mighty morphin power rangers',
+    'tmnt': 'teenage mutant ninja turtles',
+    'twd': 'the walking dead'
+}
+
+# ComicVine doesn't have the language of a volume, and the description of
+# foreign editions doesn't always mention it. Only publishers that (practically)
+# never publish in English are listed.
+_foreign_publishers = {
+    'abril', 'apart forlag', 'asukashinsha', 'bladkompaniet as',
+    'carlsen comics', 'comics centrum', 'crew', 'cross cult',
+    'de vliegende hollander', 'delcourt', 'dino comics', 'egmont ehapa',
+    'elvifrance', 'epucol', 'fibra', 'g floy studio', 'hjemmet',
+    'juniorpress bv', 'le temeraire', 'nasha idea', 'panini comics',
+    'play press', 'planeta deagostini', 'saldapress', 'semic', 'semic sa',
+    'silvester strips', 'soleil', 'splitter', 'tm semic', 'unicorn comics cz',
+    'urban comics'
+}
+_foreign_publisher_words = {
+    'brasil', 'ediciones', 'editora', 'editorial', 'edizioni', 'espana',
+    'forlag', 'france', 'italia', 'polska', 'uitgeverij', 'verlag'
 }
 
 _cv_link_regex = compile(
@@ -142,6 +170,38 @@ def separate_joined_words(title: str) -> str:
         str: The title with the letters and digits apart.
     """
     return _joined_regex.sub(' ', title)
+
+
+def expand_abbreviation(title: str) -> Union[str, None]:
+    """Get the title that an abbreviation stands for.
+
+    Args:
+        title (str): The title, like "TMNT".
+
+    Returns:
+        Union[str, None]: The full title, or `None` if the title isn't a known
+            abbreviation.
+    """
+    return _abbreviations.get(''.join(_get_words(title)))
+
+
+@lru_cache(maxsize=1024)
+def is_foreign_publisher(publisher: str) -> bool:
+    """Whether a publisher is known to publish in another language than English.
+
+    Args:
+        publisher (str): The name of the publisher.
+
+    Returns:
+        bool: Whether it is.
+    """
+    words = _get_words(publisher.replace('.', ''))
+    return (
+        ' '.join(words) in _foreign_publishers
+        or not _foreign_publisher_words.isdisjoint(words)
+        # "Éditions Glénat", but not "... Editions"
+        or words[:1] == ('editions',)
+    )
 
 
 @lru_cache(maxsize=8192)
@@ -294,6 +354,10 @@ def _score_volume(
         )
 
     title_score = best_title_score(query.title)
+    long_title = expand_abbreviation(query.title)
+    if long_title:
+        title_score = max(title_score, best_title_score(long_title))
+
     year_in_title = False
     if query.full_title:
         full_title_score = best_title_score(query.full_title)
@@ -301,18 +365,17 @@ def _score_volume(
             title_score = full_title_score
             year_in_title = True
 
-    if title_score >= EXACT_TITLE_SCORE and not volume['translated']:
-        match = VolumeMatch.EXACT
-    elif title_score >= CLOSE_TITLE_SCORE:
+    if title_score < CLOSE_TITLE_SCORE:
+        match = VolumeMatch.LOOSE
+    elif volume['translated']:
+        match = VolumeMatch.FOREIGN
+    elif title_score < EXACT_TITLE_SCORE:
         match = VolumeMatch.CLOSE
     else:
-        match = VolumeMatch.LOOSE
+        match = VolumeMatch.EXACT
 
     issue_count = volume['issue_count']
     score = title_score + 4 * log10(issue_count + 1)
-
-    if volume['translated']:
-        score -= 40
 
     if year_in_title:
         score += 20

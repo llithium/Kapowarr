@@ -80,6 +80,7 @@ function addTag(container, text, className='') {
 const match_groups = {
 	exact: 'Title matches',
 	close: 'Similar titles',
+	foreign: 'Foreign editions',
 	loose: 'Other results from Comic Vine'
 };
 
@@ -114,7 +115,7 @@ function sortResults() {
 	// Best match first, with a heading above each group. A single group
 	// doesn't need one, unless it only has results that don't fit.
 	const matches = new Set(entries.map(e => e.dataset._match));
-	const show_headings = matches.size > 1 || matches.has('loose');
+	const show_headings = matches.size > 1 || !matches.has('exact');
 	let current_match = null;
 	entries.forEach(entry => {
 		const match = entry.dataset._match;
@@ -218,7 +219,7 @@ function buildResults(results, api_key) {
 			addTag(tags, `Volume ${result.volume_number}`);
 		addTag(tags, result.issue_count === 1 ? '1 issue' : `${result.issue_count} issues`);
 		if (result.translated)
-			addTag(tags, 'Translated');
+			addTag(tags, 'Foreign edition');
 
 		const aliases = entry.querySelector('.entry-aliases');
 		if (result.aliases.length)

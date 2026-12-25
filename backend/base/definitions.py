@@ -794,6 +794,8 @@ class VolumeMatch(BaseEnum):
     "How well the title of a search result fits the title searched for"
     EXACT = "exact"
     CLOSE = "close"
+    FOREIGN = "foreign"
+    "Exact or close title, but an edition in another language than English"
     LOOSE = "loose"
 
 

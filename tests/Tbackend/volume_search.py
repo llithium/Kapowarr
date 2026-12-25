@@ -5,10 +5,12 @@ from unittest.mock import AsyncMock, patch
 
 from backend.base.custom_exceptions import (CVRateLimitReached, CVUnreachable,
                                             VolumeNotMatched)
+from backend.base.helpers import normalise_year
 from backend.implementations.comicvine import (ComicVine, _VolumeSearchCache,
                                                _volume_search_cache)
 from backend.implementations.volume_search import (VolumeQuery,
                                                    extract_cv_volume_id,
+                                                   is_foreign_publisher,
                                                    parse_volume_query,
                                                    rank_volumes, score_title,
                                                    separate_joined_words)
@@ -171,7 +173,7 @@ class FindVolumes(unittest.TestCase):
         )
         self.assertEqual(
             [r['match'] for r in results],
-            ['exact', 'exact', 'exact', 'close', 'close', 'loose']
+            ['exact', 'exact', 'exact', 'close', 'foreign', 'loose']
         )
         self.assertEqual(
             {r['comicvine_id'] for r in results if r['already_added']}, {2}
@@ -224,6 +226,46 @@ class FindVolumes(unittest.TestCase):
         results = self.find('invinceble', answer)
         self.assertEqual(results[0]['comicvine_id'], 1)
         self.assertEqual([c[0] for c in self.calls], ['/search', '/volumes'])
+
+    def test_abbreviation_is_searched_in_full(self):
+        results = self.find('TMNT', lambda path, params: {
+            'tmnt': [raw_volume(3, 'TMNT: Journeys', 2025, 16, 'IDW')],
+            'teenage mutant ninja turtles': [
+                raw_volume(1, 'Teenage Mutant Ninja Turtles', 1984, 62)
+            ]
+        }[params['query']])
+        self.assertEqual([r['comicvine_id'] for r in results], [1, 3])
+
+    def test_second_page_if_foreign_editions_fill_the_first(self):
+        foreign = [
+            raw_volume(i, 'Hellboy', 2000, 5, 'Norma Editorial')
+            for i in range(100, 200)
+        ]
+        original = raw_volume(
+            1, 'Hellboy: Seed of Destruction', 1994, 4, 'Dark Horse Comics'
+        )
+        results = self.find('hellboy', lambda path, params: (
+            foreign if params['page'] == 1 else [original]
+        ))
+        self.assertEqual(results[0]['comicvine_id'], 1)
+        self.assertEqual({r['match'] for r in results[1:]}, {'foreign'})
+        self.assertEqual(len(self.calls), 2)
+
+    def test_foreign_publishers(self):
+        for publisher in (
+            'Panini Verlag', 'ECC Ediciones', 'Éditions Glénat', 'Semic S.A.',
+            'TM-Semic', 'Grupo Editorial Vid', 'G. Floy Studio'
+        ):
+            self.assertTrue(is_foreign_publisher(publisher), publisher)
+        for publisher in (
+            '', 'DC Comics', 'Marvel', 'Marvel UK/Panini UK', 'Image',
+            'Europe Comics', 'Dark Horse Comics', 'Titan Comics'
+        ):
+            self.assertFalse(is_foreign_publisher(publisher), publisher)
+
+    def test_range_of_start_years(self):
+        self.assertEqual(normalise_year('2003-2006'), 2003)
+        self.assertEqual(normalise_year('199-'), 1990)
 
     def test_rate_limit_is_reported_unless_there_are_results(self):
         for error in (CVRateLimitReached(), CVUnreachable()):

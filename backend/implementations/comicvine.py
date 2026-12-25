@@ -33,7 +33,9 @@ from backend.base.helpers import (AsyncSession, Session, batched,
 from backend.base.logging import LOGGER
 from backend.implementations.matching import select_best_volume_result_for_file
 from backend.implementations.volume_search import (VolumeQuery,
+                                                   expand_abbreviation,
                                                    extract_cv_volume_id,
+                                                   is_foreign_publisher,
                                                    parse_volume_query,
                                                    rank_volumes,
                                                    separate_joined_words)
@@ -326,6 +328,9 @@ def _get_comicvine_volume_number(
 
 
 class ComicVine:
+    search_page_size = 100
+    "The most results that ComicVine returns for one request"
+
     volume_field_list = ','.join((
         'aliases',
         'count_of_issues',
@@ -494,16 +499,17 @@ class ComicVine:
         # Determine description
         description = _clean_description(volume_data['description'])
 
-        # Determine translation value
-        translated = translation_regex.match(
-            description or ''
-        ) is not None
-
         publisher = (
             volume_data.get('publisher') or {}
         ).get('name')
         if publisher:
             publisher = _normalise_metadata_text(publisher)
+
+        # Determine translation value
+        translated = (
+            translation_regex.match(description or '') is not None
+            or is_foreign_publisher(publisher or '')
+        )
 
         result: VolumeMetadata = {
             'comicvine_id': int(volume_data['id']),
@@ -909,13 +915,19 @@ class ComicVine:
             return [volume]
         return await self.__request_volumes(f'/volume/{cv_id}', {})
 
-    async def __search_query(self, query: str) -> List[VolumeMetadata]:
+    async def __search_query(
+        self,
+        query: str,
+        page: int = 1
+    ) -> List[VolumeMetadata]:
         return await self.__request_volumes(
             '/search',
             {
                 'query': ' '.join(query.lower().split()),
                 'resources': 'volume',
-                'limit': 100
+                'limit': self.search_page_size,
+                # This endpoint ignores 'offset'
+                'page': page
             }
         )
 
@@ -928,7 +940,8 @@ class ComicVine:
             title (str): The title.
 
         Returns:
-            List[VolumeMetadata]: The volumes, with the largest ones first.
+            List[VolumeMetadata]: The volumes, with the ones that are the
+                longest on ComicVine first.
         """
         # Commas, colons and pipes have a meaning in a filter
         word = max(
@@ -943,8 +956,7 @@ class ComicVine:
             '/volumes',
             {
                 'filter': f'name:{word[:max(3, len(word) // 2)]}',
-                'sort': 'count_of_issues:desc',
-                'limit': 100
+                'limit': self.search_page_size
             }
         )
 
@@ -1029,12 +1041,19 @@ class ComicVine:
             ranked = rank_volumes(parsed_query, list(found.values()))
             return
 
-        add_results(await self.__search_query(parsed_query.title))
+        def has_match(*matches: VolumeMatch) -> bool:
+            return any(volume['match'] in matches for volume in ranked)
+
+        first_page = await self.__search_query(parsed_query.title)
+        add_results(first_page)
 
         try:
-            separated_title = separate_joined_words(parsed_query.title)
-            if separated_title != parsed_query.title:
-                add_results(await self.__search_query(separated_title))
+            other_title = (
+                expand_abbreviation(parsed_query.title)
+                or separate_joined_words(parsed_query.title)
+            )
+            if other_title != parsed_query.title:
+                add_results(await self.__search_query(other_title))
 
             if parsed_query.full_title and not any(
                 volume['match'] == VolumeMatch.EXACT.value
@@ -1044,9 +1063,17 @@ class ComicVine:
                 # The year could be part of the title ("Wonder Woman 1984")
                 add_results(await self.__search_query(parsed_query.full_title))
 
-            if not any(
-                volume['match'] != VolumeMatch.LOOSE.value
-                for volume in ranked
+            if (
+                len(first_page) >= self.search_page_size
+                and not has_match(VolumeMatch.EXACT)
+            ):
+                # Foreign editions can fill the first page ("Hellboy")
+                add_results(await self.__search_query(
+                    parsed_query.title, page=2
+                ))
+
+            if not has_match(
+                VolumeMatch.EXACT, VolumeMatch.CLOSE, VolumeMatch.FOREIGN
             ):
                 add_results(await self.__search_similar_names(
                     parsed_query.title
