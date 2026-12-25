@@ -564,6 +564,9 @@ def normalise_number(s: str) -> str:
     )
 
 
+year_range_regex = compile(r'(\d{4})\s?-\s?\d{4}$')
+
+
 def normalise_year(s: str) -> Union[int, None]:
     """Turn user-entered years (in string form) into an int if possible.
     Handles unknown numbers, trailing chars, surrounding whitespace,
@@ -578,8 +581,10 @@ def normalise_year(s: str) -> Union[int, None]:
     if not s:
         return None
 
+    # Range of years, like "2003-2006"
+    s = year_range_regex.sub(r'\1', s.strip())
+
     s = (s
-        .strip()
         .lower()
         .replace('circa ', '')
         .replace('-', '0')

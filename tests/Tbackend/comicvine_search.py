@@ -3,10 +3,15 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 
-from backend.implementations.comicvine import ComicVine
+from backend.implementations.comicvine import (ComicVine,
+                                               _volume_search_cache)
 
 
 class ComicVineSearch(unittest.TestCase):
+    def setUp(self):
+        _volume_search_cache.clear()
+        self.addCleanup(_volume_search_cache.clear)
+
     def test_search_includes_newer_years_beyond_first_fifty_results(self):
         volumes = [{
             'id': index + 1,
@@ -19,7 +24,7 @@ class ComicVineSearch(unittest.TestCase):
             'count_of_issues': 1
         } for index in range(100)]
 
-        async def search_page(session, path, params, default):
+        async def search_page(session, path, params):
             self.assertEqual(path, '/search')
             self.assertEqual(params['query'], 'lady death')
             return {'results': volumes[:params['limit']]}

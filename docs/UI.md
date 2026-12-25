@@ -9,6 +9,7 @@ The workspace keeps Flask templates and the existing API. No frontend build step
 - The series page keeps refresh, auto download, and link search in its toolbar. A side panel holds details, automatic downloads, renaming, conversion, file matching, and removal.
 - Issue rows show status text, and selecting one opens its actions in the side panel. Auto download queues matching downloads, while Find links lists results in the panel's Links tab.
 - Show sections directly and hide them when empty, instead of folding them behind an expand toggle.
+- Add comics shows the best match first, in groups: title matches, similar titles, volumes that aren't in English, and other results. A year, publisher, volume or issue number in the search is used for ranking. Filters with only one value are hidden.
 - Settings categories appear above each settings page, with a category picker on phones. Save changes stays visible as the form scrolls.
 - Dialogs contain keyboard focus, make the background inert, and restore focus when closed, including after resizing and loading-state transitions.
 - Empty collections, searches without matches, and failed library requests have distinct recovery paths. Bulk deletion explains whether files will be retained.

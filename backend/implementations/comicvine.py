@@ -5,46 +5,44 @@ Search for volumes/issues and fetch metadata for them on ComicVine
 """
 
 from asyncio import gather, get_running_loop, run, sleep
+from collections import OrderedDict
 from json import JSONDecodeError
-from re import IGNORECASE, compile
 from threading import Lock
 from time import monotonic
-from typing import (Any, AsyncGenerator, Callable, Dict, Iterable, List,
-                    Mapping, Sequence, Union)
+from typing import (Any, AsyncGenerator, Callable, Dict, Iterable,
+                    List, Mapping, Sequence, Tuple, Union)
 
 from aiohttp import ContentTypeError
 from aiohttp.client_exceptions import ClientError
 from bs4 import BeautifulSoup, Tag
 
-from backend.base.custom_exceptions import (CVRateLimitReached,
+from backend.base.custom_exceptions import (CVRateLimitReached, CVUnreachable,
                                             InvalidComicVineApiKey,
                                             VolumeNotMatched)
-from backend.base.definitions import (Constants, FilenameData,
-                                      IssueMetadata, T, VolumeMetadata)
+from backend.base.definitions import (Constants, FilenameData, IssueMetadata,
+                                      T, VolumeMatch, VolumeMetadata)
 from backend.base.file_extraction import (extract_issue_number,
                                           extract_volume_number, volume_regex)
 from backend.base.helpers import (AsyncSession, Session, batched,
                                   first_of_range, force_range, force_suffix,
                                   normalise_string, normalise_year,
-                                  to_full_string_cv_id, to_string_cv_id)
+                                  to_full_string_cv_id, to_number_cv_id,
+                                  to_string_cv_id)
 from backend.base.logging import LOGGER
 from backend.implementations.matching import select_best_volume_result_for_file
+from backend.implementations.volume_search import (VolumeQuery,
+                                                   expand_abbreviation,
+                                                   extract_cv_volume_id,
+                                                   get_misspelled_word,
+                                                   has_good_title,
+                                                   is_foreign_edition,
+                                                   parse_volume_query,
+                                                   put_series_parts_first,
+                                                   rank_volumes,
+                                                   separate_joined_words)
 from backend.internals.db import get_db
 from backend.internals.settings import Settings
 
-translation_regex = compile(
-    r'^<p>\s*\w+(?<!English) publication(\.?</p>$|,\s| \(in the \w+(?<!English) language\)|, translates )|' +
-    r'^<p>\s*published by the \w+(?<!English) wing of|' +
-    r'^<p>\s*\w+(?<!English) translations? of|' +
-    r'.*from \w+(?<!English)\.?</p>$|' +
-    r'^<p>\s*publishes in \w+(?<!English)|' +
-    r'^<p>\s*\w+(?<!English) language|' +
-    r'^<p>\s*\w+(?<!English) edition of|' +
-    r'^<p>\s*\w+(?<!English) reprint of|' +
-    r'^<p>\s*\w+(?<!English) trade collection of|' +
-    r'^<p>\s*Series of \w+(?<!English) collections\.?</p>$|' +
-    r'.*reprints\.?</p>$',
-    IGNORECASE)
 headers = {'h2', 'h3', 'h4', 'h5', 'h6'}
 lists = {'ul', 'ol'}
 
@@ -130,6 +128,73 @@ _cv_request_gate = _ComicVineRequestGate()
 def comicvine_cooldown_remaining() -> float:
     """Seconds left in the current ComicVine rate-limit cooldown, or 0."""
     return _cv_request_gate.cooldown_remaining()
+
+
+class _VolumeSearchCache:
+    """Remember recent search results, so that repeating a search, going back
+    to one, or adding a volume from one doesn't request the same data again.
+    Thread-safe, as searches run in different threads of the web server.
+    """
+
+    def __init__(self, max_age: float = 3600.0, max_searches: int = 64) -> None:
+        self.max_age = max_age
+        self.max_searches = max_searches
+        self._lock = Lock()
+        self._searches: OrderedDict[
+            str, Tuple[float, List[VolumeMetadata]]
+        ] = OrderedDict()
+
+    def get(self, key: str) -> Union[List[VolumeMetadata], None]:
+        """Get the results of a recent search.
+
+        Args:
+            key (str): The search.
+
+        Returns:
+            Union[List[VolumeMetadata], None]: A copy of the results, or `None`
+                if the search isn't done recently.
+        """
+        with self._lock:
+            entry = self._searches.get(key)
+            if entry is None or monotonic() - entry[0] > self.max_age:
+                return None
+            self._searches.move_to_end(key)
+            return [volume.copy() for volume in entry[1]]
+
+    def get_volume(self, cv_id: int) -> Union[VolumeMetadata, None]:
+        """Get a volume that was recently in any of the search results.
+
+        Args:
+            cv_id (int): The CV ID of the volume.
+
+        Returns:
+            Union[VolumeMetadata, None]: A copy of the volume, if found.
+        """
+        now = monotonic()
+        with self._lock:
+            for stored_at, volumes in reversed(self._searches.values()):
+                if now - stored_at > self.max_age:
+                    continue
+                for volume in volumes:
+                    if volume['comicvine_id'] == cv_id:
+                        return volume.copy()
+        return None
+
+    def store(self, key: str, volumes: List[VolumeMetadata]) -> None:
+        with self._lock:
+            self._searches[key] = (
+                monotonic(), [volume.copy() for volume in volumes]
+            )
+            self._searches.move_to_end(key)
+            while len(self._searches) > self.max_searches:
+                self._searches.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._searches.clear()
+
+
+_volume_search_cache = _VolumeSearchCache()
 
 
 def _clean_description(description: str, short: bool = False) -> str:
@@ -251,6 +316,9 @@ def _get_comicvine_volume_number(
 
 
 class ComicVine:
+    search_page_size = 100
+    "The most results that ComicVine returns for one request"
+
     volume_field_list = ','.join((
         'aliases',
         'count_of_issues',
@@ -258,7 +326,6 @@ class ComicVine:
         'description',
         'id',
         'image',
-        'issues',
         'name',
         'publisher',
         'site_detail_url',
@@ -272,18 +339,6 @@ class ComicVine:
         'store_date',
         'description',
         'volume'
-    ))
-    search_field_list = ','.join((
-        'aliases',
-        'count_of_issues',
-        'deck',
-        'description',
-        'id',
-        'image',
-        'name',
-        'publisher',
-        'site_detail_url',
-        'start_year'
     ))
 
     def __init__(self, comicvine_api_key: Union[str, None] = None) -> None:
@@ -343,6 +398,8 @@ class ComicVine:
         Raises:
             CVRateLimitReached: The rate limit for this endpoint has been
                 reached, and no `default` was supplied.
+            CVUnreachable: ComicVine couldn't be reached, and no `default` was
+                supplied. Is a CVRateLimitReached too.
             InvalidComicVineApiKey: The API key is not valid.
             VolumeNotMatched: The ID doesn't map to any volume.
 
@@ -404,7 +461,7 @@ class ComicVine:
         except (ClientError, ContentTypeError, JSONDecodeError):
             if default is not None:
                 return default
-            raise CVRateLimitReached
+            raise CVUnreachable
 
         finally:
             if gate_acquired:
@@ -430,23 +487,23 @@ class ComicVine:
         # Determine description
         description = _clean_description(volume_data['description'])
 
-        # Determine translation value
-        translated = translation_regex.match(
-            description or ''
-        ) is not None
-
         publisher = (
             volume_data.get('publisher') or {}
         ).get('name')
         if publisher:
             publisher = _normalise_metadata_text(publisher)
 
+        # Determine translation value
+        translated = is_foreign_edition(
+            publisher, volume_data.get('deck'), description
+        )
+
         result: VolumeMetadata = {
             'comicvine_id': int(volume_data['id']),
             'title': _normalise_metadata_text(volume_data['name'] or ''),
             'year': normalise_year(volume_data.get('start_year', '')),
             'volume_number': volume_number,
-            'cover_link': volume_data['image']['small_url'],
+            'cover_link': (volume_data.get('image') or {}).get('small_url', ''),
             'cover': None,
             'description': description,
             'site_url': volume_data['site_detail_url'],
@@ -463,6 +520,7 @@ class ComicVine:
 
             'translated': translated,
             'already_added': None, # Only used when searching
+            'match': None, # Only used when searching
             'issues': None # Only used for certain fetches
         }
 
@@ -501,26 +559,20 @@ class ComicVine:
 
         return result
 
-    def __format_search_output(
+    def __mark_already_added(
         self,
-        search_results: List[Dict[str, Any]]
+        formatted_results: List[VolumeMetadata]
     ) -> List[VolumeMetadata]:
-        """Format the API output containing volume search results.
+        """Note for each search result if it's in the library.
 
         Args:
-            search_results (List[Dict[str, Any]]): The API output.
+            formatted_results (List[VolumeMetadata]): The search results.
 
         Returns:
-            List[VolumeMetadata]: The formatted data.
+            List[VolumeMetadata]: The same search results.
         """
         cursor = get_db()
 
-        formatted_results = [
-            self.__format_volume_output(r)
-            for r in search_results
-        ]
-
-        # Mark entries that are already added
         volume_ids: Dict[int, int] = dict(cursor.execute(f"""
             SELECT comicvine_id, id
             FROM volumes
@@ -532,10 +584,7 @@ class ComicVine:
         for r in formatted_results:
             r['already_added'] = volume_ids.get(r["comicvine_id"])
 
-        LOGGER.debug(
-            'Searching for volumes with query result: %s',
-            formatted_results
-        )
+        LOGGER.debug('Found %d volumes', len(formatted_results))
         return formatted_results
 
     async def __sleep_iter(
@@ -615,14 +664,22 @@ class ComicVine:
         LOGGER.debug(f'Fetching volume data for {cv_id}')
 
         async with AsyncSession() as session:
-            result = await self.__call_api(
-                session,
-                f'/volume/{cv_id}',
-                {'field_list': self.volume_field_list}
+            # A volume that is added from the search results is already known
+            volume_info = _volume_search_cache.get_volume(
+                to_number_cv_id((cv_id,))[0]
             )
+            if volume_info is None:
+                result = await self.__call_api(
+                    session,
+                    f'/volume/{cv_id}',
+                    {'field_list': self.volume_field_list}
+                )
+                volume_info = self.__format_volume_output(result['results'])
 
-            volume_info = self.__format_volume_output(result['results'])
             volume_info['issues'] = await self.fetch_issues((cv_id,))
+            if volume_info['issue_count'] and not volume_info['issues']:
+                # fetch_issues returns what it has when the limit is reached
+                raise CVRateLimitReached
 
             LOGGER.debug('Fetching volume data result: %s', volume_info)
 
@@ -793,46 +850,101 @@ class ComicVine:
 
             return issue_infos
 
-    async def __search_volume(
-        self, query: str
-    ) -> List[Dict[str, Any]]:
-        try:
-            query = to_full_string_cv_id((query,))[0]
+    async def __request_volumes(
+        self,
+        url_path: str,
+        params: Dict[str, Any]
+    ) -> List[VolumeMetadata]:
+        """Request volumes, unless the same request was done recently.
 
+        Args:
+            url_path (str): The API endpoint to make the call to.
+            params (Dict[str, Any]): The parameters, besides the fields.
+
+        Raises:
+            CVRateLimitReached: The rate limit is reached.
+            InvalidComicVineApiKey: The API key is not valid.
+            VolumeNotMatched: The ID doesn't map to any volume.
+
+        Returns:
+            List[VolumeMetadata]: The volumes.
+        """
+        cache_key = '\0'.join((
+            url_path, *(f'{k}={v}' for k, v in params.items())
+        ))
+        volumes = _volume_search_cache.get(cache_key)
+        if volumes is not None:
+            return volumes
+
+        async with AsyncSession() as session:
+            response = await self.__call_api(
+                session,
+                url_path,
+                {**params, 'field_list': self.volume_field_list}
+            )
+
+        results = response['results']
+        if isinstance(results, dict):
+            results = [results]
+
+        volumes = [self.__format_volume_output(r) for r in results or []]
+        _volume_search_cache.store(cache_key, volumes)
+        return volumes
+
+    async def __search_volume(self, query: str) -> List[VolumeMetadata]:
+        try:
+            cv_id = to_full_string_cv_id((query,))[0]
         except ValueError:
             return []
 
-        async with AsyncSession() as session:
-            result = await self.__call_api(
-                session,
-                f'/volume/{query}',
-                {'field_list': self.search_field_list}
-            )
-            return [result['results']]
+        volume = _volume_search_cache.get_volume(to_number_cv_id((cv_id,))[0])
+        if volume is not None:
+            return [volume]
+        return await self.__request_volumes(f'/volume/{cv_id}', {})
 
     async def __search_query(
-        self, query: str
-    ) -> List[Dict[str, Any]]:
-        async with AsyncSession() as session:
-            results = await self.__call_api(
-                session,
-                '/search',
-                {
-                    'query': query,
-                    'resources': 'volume',
-                    'limit': 100,
-                    'field_list': self.search_field_list
-                },
-                {'results': []}
-            )
-            return results['results']
+        self,
+        query: str,
+        page: int = 1
+    ) -> List[VolumeMetadata]:
+        return await self.__request_volumes(
+            '/search',
+            {
+                'query': ' '.join(query.lower().split()),
+                'resources': 'volume',
+                'limit': self.search_page_size,
+                # This endpoint ignores 'offset'
+                'page': page
+            }
+        )
+
+    async def __search_names(self, name_part: str) -> List[VolumeMetadata]:
+        """Search for volumes of which the name contains the text, also inside
+        a word. For words with a typo, as the normal search needs whole words.
+
+        Args:
+            name_part (str): The letters and digits that the name contains.
+
+        Returns:
+            List[VolumeMetadata]: The volumes, with the ones that are on
+                ComicVine the longest first. That can't be changed, as the
+                endpoint ignores sorting on year or issue count.
+        """
+        return await self.__request_volumes(
+            '/volumes',
+            {
+                'filter': f'name:{name_part}',
+                'limit': self.search_page_size
+            }
+        )
 
     async def search_volumes(
         self,
         query: str,
         allow_rate_limit_reached: bool = False
     ) -> List[VolumeMetadata]:
-        """Search for volumes.
+        """Search for volumes with one request, in the order of ComicVine. Use
+        `find_volumes()` for what a user typed.
 
         Args:
             query (str): The query to use when searching.
@@ -850,8 +962,9 @@ class ComicVine:
         LOGGER.debug(f'Searching for volumes with the query {query}')
 
         try:
-            if query.startswith(('4050-', 'cv:')):
-                results = await self.__search_volume(query)
+            cv_id = extract_cv_volume_id(query)
+            if cv_id is not None:
+                results = await self.__search_volume(cv_id)
             else:
                 results = await self.__search_query(query)
 
@@ -866,7 +979,119 @@ class ComicVine:
         if not results:
             return []
 
-        return self.__format_search_output(results)
+        return self.__mark_already_added(results)
+
+    async def find_volumes(self, query: str) -> List[VolumeMetadata]:
+        """Search for volumes with a query that a user typed. The query can
+        have a year, volume number, issue number and publisher in it. Results
+        are sorted by how well they fit. More than one request is only made if
+        the first one doesn't find what is searched for.
+
+        Args:
+            query (str): The query.
+
+        Raises:
+            CVRateLimitReached: The rate limit for this endpoint has been reached.
+            InvalidComicVineApiKey: The API key is not valid.
+
+        Returns:
+            List[VolumeMetadata]: The search results, best one first.
+        """
+        if not query.strip():
+            return []
+
+        if extract_cv_volume_id(query) is not None:
+            return [
+                {**volume, 'match': VolumeMatch.EXACT.value}
+                for volume in await self.search_volumes(query)
+            ]
+
+        parsed_query = parse_volume_query(query)
+        LOGGER.debug('Searching for volumes with %s', parsed_query)
+
+        found: Dict[int, VolumeMetadata] = {}
+        ranked: List[VolumeMetadata] = []
+
+        def add_results(volumes: List[VolumeMetadata]) -> None:
+            nonlocal ranked
+            for volume in volumes:
+                found.setdefault(volume['comicvine_id'], volume)
+            ranked = rank_volumes(parsed_query, list(found.values()))
+            return
+
+        def has_match(*matches: VolumeMatch) -> bool:
+            return any(volume['match'] in matches for volume in ranked)
+
+        first_page = await self.__search_query(parsed_query.title)
+        add_results(first_page)
+
+        try:
+            other_title = (
+                expand_abbreviation(parsed_query.title)
+                or separate_joined_words(parsed_query.title)
+            )
+            other_title_is_good = False
+            if other_title != parsed_query.title:
+                add_results(await self.__search_query(other_title))
+                other_title_is_good = has_good_title(parsed_query, ranked)
+
+            if parsed_query.full_title and not any(
+                volume['match'] == VolumeMatch.EXACT.value
+                and volume['year'] == parsed_query.year
+                for volume in ranked
+            ):
+                # The year could be part of the title ("Wonder Woman 1984")
+                add_results(await self.__search_query(parsed_query.full_title))
+
+            misspelled_word = get_misspelled_word(
+                parsed_query.title, list(found.values())
+            )
+            if has_match(VolumeMatch.EXACT) or other_title_is_good:
+                pass
+
+            elif misspelled_word:
+                # The typo is in one half of the word, so the other half finds
+                # the title
+                length = max(
+                    4 if len(misspelled_word) > 5 else 3,
+                    len(misspelled_word) // 2
+                )
+                add_results(await self.__search_names(
+                    misspelled_word[:length]
+                ))
+                if not has_good_title(parsed_query, ranked):
+                    add_results(await self.__search_names(
+                        misspelled_word[-length:]
+                    ))
+
+            elif (
+                len(parsed_query.title.split()) == 2
+                and not has_good_title(parsed_query, ranked)
+            ):
+                # It could be one word ("Dare Devil")
+                add_results(await self.__search_query(
+                    ''.join(parsed_query.title.split())
+                ))
+
+            elif len(first_page) >= self.search_page_size:
+                # Foreign editions can fill the first page ("Hellboy")
+                add_results(await self.__search_query(
+                    parsed_query.title, page=2
+                ))
+
+        except CVRateLimitReached:
+            if not has_match(
+                VolumeMatch.EXACT, VolumeMatch.CLOSE, VolumeMatch.FOREIGN
+            ):
+                raise
+            # Showing what was found so far is better than showing nothing
+
+        if not ranked:
+            return []
+
+        return self.__mark_already_added(
+            put_series_parts_first(parsed_query, ranked)
+        )
 
     async def filenames_to_cvs(
         self,

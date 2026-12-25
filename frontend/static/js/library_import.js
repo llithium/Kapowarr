@@ -941,7 +941,7 @@ function searchComicVine() {
 			const meta = [];
 			if (result.publisher) meta.push(result.publisher);
 			meta.push(plural(result.issue_count, 'issue'));
-			if (result.translated) meta.push('translated');
+			if (result.translated) meta.push('not in English');
 			entry.querySelector('.li-result-meta').textContent = meta.join(' · ');
 			const chips = entry.querySelector('.li-result-chips');
 			if (result.already_added) reasons.unshift('In your library');
@@ -967,10 +967,9 @@ function searchComicVine() {
 			LIEls.panel.results.appendChild(entry);
 		});
 	})
-	.catch(async e => {
+	.catch(e => {
 		if (request !== LIState.search_request) return;
-		const j = await apiError(e);
-		LIEls.panel.search_status.textContent = j.error === 'CVRateLimitReached'
+		LIEls.panel.search_status.textContent = e.status === 509
 			? 'Comic Vine is rate limiting requests. Wait a minute and search again.'
 			: 'Search failed. Check your connection and Comic Vine API key, then try again.';
 	});
