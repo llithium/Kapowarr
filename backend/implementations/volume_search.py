@@ -50,25 +50,30 @@ _abbreviations = {
 # foreign editions doesn't always mention it. Only publishers that (practically)
 # never publish in English are listed.
 _foreign_publishers = {
-    'abril', 'akita shoten', 'apart forlag', 'arboris', 'asahi sonorama',
-    'asukashinsha', 'atlas contact', 'bamboo', 'bb art', 'bladkompaniet as',
-    'bragelonne', 'bunte dimensionen', 'carlsen comics', 'centerforlaget',
+    'abril', 'akita shoten', 'altraverse', 'apart forlag', 'arboris',
+    'aredit artima', 'asahi sonorama', 'asukashinsha', 'atlas contact',
+    'bamboo', 'bb art', 'bladkompaniet as', 'bragelonne', 'bsv williams',
+    'bunte dimensionen', 'carlsen comics', 'centerforlaget',
     'classics williams', 'comicplus', 'comics centrum', 'comix art', 'crew',
-    'cross cult', 'dargaud', 'dargaud benelux', 'de vliegende hollander',
-    'delcourt', 'dino comics', 'dupuis', 'edifumetto', 'egmont ehapa',
-    'egmont estonia', 'egmont publishing a s', 'elvifrance', 'epix', 'epucol',
+    'cross cult', 'daewon ci', 'dani books', 'dargaud', 'dargaud benelux',
+    'darkwood', 'de vliegende hollander', 'delcourt', 'dino comics', 'dupuis',
+    'edifumetto', 'egmont comics', 'egmont ehapa', 'egmont estonia',
+    'egmont publishing a s', 'elvifrance', 'enterbrain', 'epix', 'epucol',
     'extrem erfolgreich enterprises', 'fibra', 'fluide glacial',
-    'g floy studio', 'geillustreerde pers', 'goldmann', 'hakusensha',
-    'hemmets journal ab', 'heyne', 'hjemmet', 'jade dynasty',
-    'juniorpress bv', 'kadokawa shoten', 'kobunsha', 'kodansha',
-    'kult editionen', 'le lombard', 'le temeraire', 'nasha idea',
-    'ovni press', 'panini comics', 'pika edition', 'planeta deagostini',
-    'play press', 'reprodukt', 'saldapress', 'salleck publications',
-    'satellitforlaget', 'semic',
-    'semic press', 'semic sa', 'shogakukan', 'shonen gahosha', 'shueisha',
-    'siam inter', 'silvester strips', 'soleil', 'splitter', 'system comics',
-    'takeshobo', 'tm semic', 'tokyopop gmbh', 'unicorn comics cz',
-    'urban comics', 'volksverlag'
+    'fujimi shobo', 'futabasha', 'futuropolis', 'g floy studio',
+    'geillustreerde pers', 'glenat spain', 'goldmann', 'haksan', 'hakusensha',
+    'hemmets journal ab', 'heyne', 'hicomics', 'hjemmet', 'houbunsha',
+    'jade dynasty', 'juniorpress bv', 'kadokawa shoten', 'kennes', 'kobunsha',
+    'kodansha', 'kult editionen', 'le lombard', 'le temeraire',
+    'leed publishing', 'les humanoides associes', 'media factory',
+    'mg publishing', 'nasha idea', 'nihon bungeisha', 'ovni press',
+    'panini comics', 'pika edition', 'planeta deagostini', 'play press',
+    'reprodukt', 'sage sagedition', 'saldapress', 'salleck publications',
+    'sandawe', 'satellitforlaget', 'semic', 'semic press', 'semic press ab',
+    'semic sa', 'shogakukan', 'shonen gahosha', 'shueisha', 'siam inter',
+    'silvester strips', 'soleil', 'splitter', 'system comics', 'takeshobo',
+    'tm semic', 'tokyopop gmbh', 'tong li', 'unicorn comics cz',
+    'urban comics', 'vjesnik', 'volksverlag'
 }
 _foreign_publisher_words = {
     'brasil', 'ediciones', 'editora', 'editore', 'editorial', 'editoriale',
@@ -81,7 +86,7 @@ _languages = (
     'danish|dutch|estonian|finnish|flemish|french|german|greek|hungarian|'
     'icelandic|indonesian|italian|japanese|korean|mexican|norwegian|polish|'
     'portuguese|romanian|russian|serbian|slovak|slovenian|spanish|swedish|'
-    'thai|turkish|ukrainian'
+    'thai|turkish|ukrainian|yugoslavian'
 )
 _countries = (
     'argentina|belgium|brazil|china|croatia|denmark|danmark|finland|france|'
@@ -91,13 +96,17 @@ _countries = (
 # Descriptions of foreign editions say so right away: "German translation of
 # Batman.", "Published by the Brazilian wing of Panini Comics.", "Mexican
 # publication.", "Series of French collections.", "Batman comics from Italy."
+# But not "English translation of the French edition." or "For the German
+# translation, see ...".
 _foreign_edition_regex = compile(
-    r'^(?!.{0,80}\benglish\b).{0,40}?(?:'
+    r'^(?:(?!\benglish\b|\bfor the\b).){0,40}?(?:'
     rf'\b(?:{_languages})\b(?:\s\([^)]*\))?(?:[\s-]\w+){{0,2}}?[\s-]'
     r'(?:publications?|translations?|editions?|reprints?|collections?|'
     r'language|wing|version)\b|'
     rf'\bpublished in (?:{_countries}|{_languages})\b|'
-    rf'\bfrom (?:{_countries})\.?$)',
+    rf'\bfrom (?:{_countries})\.?$|'
+    r'\bproper (?:chinese|japanese|korean) title\b)|'
+    rf'^(?:{_languages})(?: \w+)? (?:series|comics?|title)\.?$',
     IGNORECASE
 )
 _html_tag_regex = compile(r'<[^>]*>')
@@ -115,6 +124,11 @@ _volume_regex = compile(
     r'\s(?:v|vol\.?|volume)\s?(\d{1,3})$', IGNORECASE
 )
 _trailing_year_regex = compile(r'\s((?:19[3-9]|20[0-4])\d)$')
+# Without the single letters, as those can be a real one ("X-Men")
+_roman_numerals = {
+    'ii': '2', 'iii': '3', 'iv': '4', 'vi': '6', 'vii': '7', 'viii': '8',
+    'ix': '9', 'xi': '11', 'xii': '12', 'xiii': '13'
+}
 _joined_regex = compile(r'(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])', IGNORECASE)
 
 
@@ -247,13 +261,14 @@ def is_foreign_publisher(publisher: str) -> bool:
 
 def is_foreign_edition(
     publisher: Union[str, None],
-    description: Union[str, None]
+    *descriptions: Union[str, None]
 ) -> bool:
     """Whether a volume is published in another language than English.
 
     Args:
         publisher (Union[str, None]): The name of the publisher.
-        description (Union[str, None]): The description, as text or HTML.
+        *descriptions (Union[str, None]): The texts that describe the volume,
+            as text or HTML.
 
     Returns:
         bool: Whether it is, as far as can be told.
@@ -261,8 +276,13 @@ def is_foreign_edition(
     if is_foreign_publisher(publisher or ''):
         return True
 
-    start = _html_tag_regex.sub(' ', (description or '')[:1000])
-    return _foreign_edition_regex.match(' '.join(start.split())) is not None
+    return any(
+        _foreign_edition_regex.match(' '.join(
+            _html_tag_regex.sub(' ', description[:1000]).split()
+        ))
+        for description in descriptions
+        if description
+    )
 
 
 @lru_cache(maxsize=8192)
@@ -271,6 +291,15 @@ def _get_words(title: str) -> Tuple[str, ...]:
     title = fully_normalise_string(title).lower().replace("'", '')
     return tuple(
         ''.join(c if c.isalnum() else ' ' for c in title).split()
+    )
+
+
+def _get_key_words(title: str) -> Tuple[str, ...]:
+    """Get the words of a title that matter, with numbers in digits."""
+    return tuple(
+        _roman_numerals.get(word, word)
+        for word in _get_words(title)
+        if word not in _articles
     )
 
 
@@ -299,10 +328,11 @@ def _match_words(
 
     Returns:
         Tuple[float, float]: The part of the query that is found, and the part
-            of the title that the query covers.
+            of the title that the query covers. The latter is lower when the
+            words are in a different order.
     """
     found: List[float] = []
-    covered = set()
+    covered: List[int] = []
     index = 0
     while index < len(query_words):
         word = query_words[index]
@@ -313,7 +343,7 @@ def _match_words(
             and word not in title_words
             and pair in title_words
         ):
-            covered.add(title_words.index(pair))
+            covered.append(title_words.index(pair))
             found += [1.0, 1.0]
             index += 2
             continue
@@ -336,17 +366,18 @@ def _match_words(
             index += 1
             continue
 
-        covered.update(best_positions)
+        covered.extend(best_positions)
         found.append(best)
         index += 1
 
     if not found or not title_words:
         return 0.0, 0.0
 
-    return (
-        sum(found) / len(found),
-        len(covered) / len(title_words)
-    )
+    coverage = len(set(covered)) / len(title_words)
+    if covered != sorted(covered):
+        coverage *= 0.75
+
+    return sum(found) / len(found), coverage
 
 
 def score_title(
@@ -374,8 +405,7 @@ def score_title(
     if query_compact == title_compact:
         return 100.0
 
-    query_key = tuple(w for w in query_words if w not in _articles)
-    title_key = tuple(w for w in title_words if w not in _articles)
+    query_key, title_key = _get_key_words(query), _get_key_words(title)
     if not query_key or not title_key:
         return 0.0
 
@@ -538,4 +568,20 @@ def rank_volumes(
         ))
 
     rated.sort(key=lambda r: r[:2])
-    return [r[2] for r in rated] # type: ignore
+    result: List[VolumeMetadata] = [r[2] for r in rated] # type: ignore
+
+    if query.year is None and not any(
+        volume['match'] == VolumeMatch.EXACT.value for volume in result
+    ):
+        # The series is a set of volumes with each their own subtitle, like
+        # "Hellboy: Seed of Destruction". Start with the first ones.
+        title_key = _get_key_words(query.title)
+        result.sort(key=lambda volume: (
+            (0, volume['year'] or 9999)
+            if volume['match'] == VolumeMatch.CLOSE.value
+            and volume['issue_count'] > 1
+            and _get_key_words(volume['title'])[:len(title_key)] == title_key
+            else (1, 0)
+        ))
+
+    return result

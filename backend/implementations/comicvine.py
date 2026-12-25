@@ -493,7 +493,9 @@ class ComicVine:
             publisher = _normalise_metadata_text(publisher)
 
         # Determine translation value
-        translated = is_foreign_edition(publisher, description)
+        translated = is_foreign_edition(
+            publisher, volume_data.get('deck'), description
+        )
 
         result: VolumeMetadata = {
             'comicvine_id': int(volume_data['id']),
@@ -1056,10 +1058,16 @@ class ComicVine:
                         misspelled_word[-length:]
                     ))
 
-            elif (
-                len(first_page) >= self.search_page_size
-                and not has_match(VolumeMatch.EXACT)
-            ):
+            elif has_match(VolumeMatch.EXACT):
+                pass
+
+            elif len(parsed_query.title.split()) == 2:
+                # It could be one word ("Dare Devil")
+                add_results(await self.__search_query(
+                    ''.join(parsed_query.title.split())
+                ))
+
+            elif len(first_page) >= self.search_page_size:
                 # Foreign editions can fill the first page ("Hellboy")
                 add_results(await self.__search_query(
                     parsed_query.title, page=2

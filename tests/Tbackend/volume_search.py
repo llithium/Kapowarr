@@ -88,6 +88,7 @@ class ScoreTitle(unittest.TestCase):
             ('x men', 'X-Men'),
             ('gen 13', 'Gen13'),
             ('sandman', 'The Sandman'),
+            ('aphrodite 9', 'Aphrodite IX'),
             ('y last man', 'Y: The Last Man')
         ):
             with self.subTest(query):
@@ -270,6 +271,30 @@ class FindVolumes(unittest.TestCase):
         self.assertEqual({r['match'] for r in results[1:]}, {'foreign'})
         self.assertEqual(len(self.calls), 2)
 
+    def test_volumes_with_subtitles_start_with_the_first_one(self):
+        results = self.find('hellboy', lambda *_: [
+            raw_volume(1, 'Hellboy Omnibus', 2018, 4),
+            raw_volume(2, 'Hellboy: Seed of Destruction', 1994, 4),
+            raw_volume(3, 'Hellboy: The Corpse', 1990, 1),
+            raw_volume(4, 'Young Hellboy', 1980, 4)
+        ])
+        self.assertEqual(
+            [r['comicvine_id'] for r in results][:2], [2, 1]
+        )
+
+    def test_words_that_belong_together(self):
+        results = self.find('dare devil', lambda path, params: {
+            'dare devil': [raw_volume(3, 'Danger Devil', 2020, 3)],
+            'daredevil': [raw_volume(1, 'Daredevil', 1964, 381)]
+        }[params['query']])
+        self.assertEqual(results[0]['comicvine_id'], 1)
+
+    def test_words_in_the_same_order_go_first(self):
+        self.assertGreater(
+            score_title('lock and key', 'Locke & Key: Clockworks'),
+            score_title('lock and key', 'Key Ring Lock')
+        )
+
     def test_foreign_publishers(self):
         for publisher in (
             'Panini Verlag', 'ECC Ediciones', 'Éditions Glénat', 'Semic S.A.',
@@ -293,7 +318,11 @@ class FindVolumes(unittest.TestCase):
             'swedish publication',
             'Spanish translations of various Batman comics.',
             'Argentinian Spanish language translation',
-            'Published in Danmark'
+            'Published in Danmark',
+            'French series.',
+            'German monthly title.',
+            'French translation of the English digital series',
+            'Proper Korean Title : X'
         ):
             self.assertTrue(is_foreign_edition('X', description), description)
         for description in (
@@ -302,6 +331,8 @@ class FindVolumes(unittest.TestCase):
             'Published by the UK wing of Panini Comics.',
             'Series of digital reprints.', 'British publication.',
             'English translation of the French edition.',
+            'For the German translation, see Witchblade.',
+            'Japanese series about a boy who finds a sword.',
             'A story about a German soldier. The first edition sold out.'
         ):
             self.assertFalse(is_foreign_edition('X', description), description)
