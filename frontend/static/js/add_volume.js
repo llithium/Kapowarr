@@ -80,7 +80,7 @@ function addTag(container, text, className='') {
 const match_groups = {
 	exact: 'Title matches',
 	close: 'Similar titles',
-	foreign: 'Foreign editions',
+	foreign: 'Not in English',
 	loose: 'Other results from Comic Vine'
 };
 
@@ -219,7 +219,7 @@ function buildResults(results, api_key) {
 			addTag(tags, `Volume ${result.volume_number}`);
 		addTag(tags, result.issue_count === 1 ? '1 issue' : `${result.issue_count} issues`);
 		if (result.translated)
-			addTag(tags, 'Foreign edition');
+			addTag(tags, 'Not in English');
 
 		const aliases = entry.querySelector('.entry-aliases');
 		if (result.aliases.length)

@@ -7,11 +7,10 @@ Search for volumes/issues and fetch metadata for them on ComicVine
 from asyncio import gather, get_running_loop, run, sleep
 from collections import OrderedDict
 from json import JSONDecodeError
-from re import IGNORECASE, compile
 from threading import Lock
 from time import monotonic
-from typing import (Any, AsyncGenerator, Callable, Dict, Iterable, List,
-                    Mapping, Sequence, Tuple, Union)
+from typing import (Any, AsyncGenerator, Callable, Dict, Iterable,
+                    List, Mapping, Sequence, Tuple, Union)
 
 from aiohttp import ContentTypeError
 from aiohttp.client_exceptions import ClientError
@@ -20,9 +19,8 @@ from bs4 import BeautifulSoup, Tag
 from backend.base.custom_exceptions import (CVRateLimitReached, CVUnreachable,
                                             InvalidComicVineApiKey,
                                             VolumeNotMatched)
-from backend.base.definitions import (Constants, FilenameData,
-                                      IssueMetadata, T, VolumeMatch,
-                                      VolumeMetadata)
+from backend.base.definitions import (Constants, FilenameData, IssueMetadata,
+                                      T, VolumeMatch, VolumeMetadata)
 from backend.base.file_extraction import (extract_issue_number,
                                           extract_volume_number, volume_regex)
 from backend.base.helpers import (AsyncSession, Session, batched,
@@ -35,26 +33,15 @@ from backend.implementations.matching import select_best_volume_result_for_file
 from backend.implementations.volume_search import (VolumeQuery,
                                                    expand_abbreviation,
                                                    extract_cv_volume_id,
-                                                   is_foreign_publisher,
+                                                   get_misspelled_word,
+                                                   has_good_title,
+                                                   is_foreign_edition,
                                                    parse_volume_query,
                                                    rank_volumes,
                                                    separate_joined_words)
 from backend.internals.db import get_db
 from backend.internals.settings import Settings
 
-translation_regex = compile(
-    r'^<p>\s*\w+(?<!English) publication(\.?</p>$|,\s| \(in the \w+(?<!English) language\)|, translates )|' +
-    r'^<p>\s*published by the \w+(?<!English) wing of|' +
-    r'^<p>\s*\w+(?<!English) translations? of|' +
-    r'.*from \w+(?<!English)\.?</p>$|' +
-    r'^<p>\s*publishes in \w+(?<!English)|' +
-    r'^<p>\s*\w+(?<!English) language|' +
-    r'^<p>\s*\w+(?<!English) edition of|' +
-    r'^<p>\s*\w+(?<!English) reprint of|' +
-    r'^<p>\s*\w+(?<!English) trade collection of|' +
-    r'^<p>\s*Series of \w+(?<!English) collections\.?</p>$|' +
-    r'.*reprints\.?</p>$',
-    IGNORECASE)
 headers = {'h2', 'h3', 'h4', 'h5', 'h6'}
 lists = {'ul', 'ol'}
 
@@ -506,10 +493,7 @@ class ComicVine:
             publisher = _normalise_metadata_text(publisher)
 
         # Determine translation value
-        translated = (
-            translation_regex.match(description or '') is not None
-            or is_foreign_publisher(publisher or '')
-        )
+        translated = is_foreign_edition(publisher, description)
 
         result: VolumeMetadata = {
             'comicvine_id': int(volume_data['id']),
@@ -931,31 +915,22 @@ class ComicVine:
             }
         )
 
-    async def __search_similar_names(self, title: str) -> List[VolumeMetadata]:
-        """Search for volumes of which the name contains the start of the
-        longest word in the title. For titles with a typo, for which the
-        normal search finds nothing.
+    async def __search_names(self, name_part: str) -> List[VolumeMetadata]:
+        """Search for volumes of which the name contains the text, also inside
+        a word. For words with a typo, as the normal search needs whole words.
 
         Args:
-            title (str): The title.
+            name_part (str): The letters and digits that the name contains.
 
         Returns:
-            List[VolumeMetadata]: The volumes, with the ones that are the
-                longest on ComicVine first.
+            List[VolumeMetadata]: The volumes, with the ones that are on
+                ComicVine the longest first. That can't be changed, as the
+                endpoint ignores sorting on year or issue count.
         """
-        # Commas, colons and pipes have a meaning in a filter
-        word = max(
-            ''.join(c if c.isalnum() else ' ' for c in title).split(),
-            key=len,
-            default=''
-        ).lower()
-        if len(word) < 4:
-            return []
-
         return await self.__request_volumes(
             '/volumes',
             {
-                'filter': f'name:{word[:max(3, len(word) // 2)]}',
+                'filter': f'name:{name_part}',
                 'limit': self.search_page_size
             }
         )
@@ -1063,7 +1038,25 @@ class ComicVine:
                 # The year could be part of the title ("Wonder Woman 1984")
                 add_results(await self.__search_query(parsed_query.full_title))
 
-            if (
+            misspelled_word = get_misspelled_word(
+                parsed_query.title, list(found.values())
+            )
+            if misspelled_word and not has_match(VolumeMatch.EXACT):
+                # The typo is in one half of the word, so the other half finds
+                # the title
+                length = max(
+                    4 if len(misspelled_word) > 5 else 3,
+                    len(misspelled_word) // 2
+                )
+                add_results(await self.__search_names(
+                    misspelled_word[:length]
+                ))
+                if not has_good_title(parsed_query, ranked):
+                    add_results(await self.__search_names(
+                        misspelled_word[-length:]
+                    ))
+
+            elif (
                 len(first_page) >= self.search_page_size
                 and not has_match(VolumeMatch.EXACT)
             ):
@@ -1072,16 +1065,12 @@ class ComicVine:
                     parsed_query.title, page=2
                 ))
 
+        except CVRateLimitReached:
             if not has_match(
                 VolumeMatch.EXACT, VolumeMatch.CLOSE, VolumeMatch.FOREIGN
             ):
-                add_results(await self.__search_similar_names(
-                    parsed_query.title
-                ))
-
-        except CVRateLimitReached:
+                raise
             # Showing what was found so far is better than showing nothing
-            pass
 
         if not ranked:
             return []

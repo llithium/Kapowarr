@@ -3,13 +3,14 @@ import sqlite3
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from backend.base.custom_exceptions import (CVRateLimitReached, CVUnreachable,
-                                            VolumeNotMatched)
+from backend.base.custom_exceptions import (CVRateLimitReached,
+                                            CVUnreachable, VolumeNotMatched)
 from backend.base.helpers import normalise_year
-from backend.implementations.comicvine import (ComicVine, _VolumeSearchCache,
-                                               _volume_search_cache)
+from backend.implementations.comicvine import (ComicVine, _volume_search_cache,
+                                               _VolumeSearchCache)
 from backend.implementations.volume_search import (VolumeQuery,
                                                    extract_cv_volume_id,
+                                                   is_foreign_edition,
                                                    is_foreign_publisher,
                                                    parse_volume_query,
                                                    rank_volumes, score_title,
@@ -227,6 +228,24 @@ class FindVolumes(unittest.TestCase):
         self.assertEqual(results[0]['comicvine_id'], 1)
         self.assertEqual([c[0] for c in self.calls], ['/search', '/volumes'])
 
+    def test_typo_in_the_start_of_the_word(self):
+        results = self.find('wachmen', lambda path, params: {
+            'name:wach': [raw_volume(3, 'Wachen! Wachen!', 2002, 1)],
+            'name:hmen': [raw_volume(1, 'Watchmen', 1986, 12)]
+        }.get(params.get('filter'), []))
+        self.assertEqual(results[0]['comicvine_id'], 1)
+        self.assertEqual(len(self.calls), 3)
+
+    def test_typo_in_one_of_the_words(self):
+        # The other word gives enough close results, but not the main volume
+        results = self.find('amazng spiderman', lambda path, params: (
+            [raw_volume(1, 'The Amazing Spider-Man', 1963, 651)]
+            if params.get('filter') == 'name:amaz' else
+            [raw_volume(3, 'Spider-Man', 1990, 100)] * 100
+        ))
+        self.assertEqual(results[0]['comicvine_id'], 1)
+        self.assertEqual(len(self.calls), 2)
+
     def test_abbreviation_is_searched_in_full(self):
         results = self.find('TMNT', lambda path, params: {
             'tmnt': [raw_volume(3, 'TMNT: Journeys', 2025, 16, 'IDW')],
@@ -263,6 +282,30 @@ class FindVolumes(unittest.TestCase):
         ):
             self.assertFalse(is_foreign_publisher(publisher), publisher)
 
+    def test_foreign_descriptions(self):
+        for description in (
+            '<p>Mexican publication.</p>',
+            '<p><em>German translation of </em><a href="#">Batman</a>. More.</p>',
+            '<p>Published by the Brazilian wing of Panini Comics.</p>',
+            '<p>Series of French collections.</p>',
+            'Dutch (Netherlands) publication.',
+            'Batman comics from Italy.',
+            'swedish publication',
+            'Spanish translations of various Batman comics.',
+            'Argentinian Spanish language translation',
+            'Published in Danmark'
+        ):
+            self.assertTrue(is_foreign_edition('X', description), description)
+        for description in (
+            None, '', '.', 'Series of hardcover collections.',
+            'Facsimile Edition of Batman #1.',
+            'Published by the UK wing of Panini Comics.',
+            'Series of digital reprints.', 'British publication.',
+            'English translation of the French edition.',
+            'A story about a German soldier. The first edition sold out.'
+        ):
+            self.assertFalse(is_foreign_edition('X', description), description)
+
     def test_range_of_start_years(self):
         self.assertEqual(normalise_year('2003-2006'), 2003)
         self.assertEqual(normalise_year('199-'), 1990)
@@ -278,6 +321,13 @@ class FindVolumes(unittest.TestCase):
             else CVRateLimitReached()
         ))
         self.assertEqual(len(results), 1)
+
+        # Results that don't fit aren't better than telling what is wrong
+        with self.assertRaises(CVRateLimitReached):
+            self.find('invinceble gen', lambda path, params: (
+                [raw_volume(3, 'The Flash')] if path == '/search'
+                else CVRateLimitReached()
+            ))
 
     def test_unknown_id_gives_no_results(self):
         self.assertEqual(

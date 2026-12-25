@@ -23,6 +23,9 @@ from backend.base.helpers import fully_normalise_string
 EXACT_TITLE_SCORE = 94
 "From this title score on, a result has the title that was searched for"
 
+GOOD_TITLE_SCORE = 80
+"From this title score on, only a typo or a missing word is in between"
+
 CLOSE_TITLE_SCORE = 60
 "From this title score on, the title contains or resembles what was searched for"
 
@@ -47,19 +50,57 @@ _abbreviations = {
 # foreign editions doesn't always mention it. Only publishers that (practically)
 # never publish in English are listed.
 _foreign_publishers = {
-    'abril', 'apart forlag', 'asukashinsha', 'bladkompaniet as',
-    'carlsen comics', 'comics centrum', 'crew', 'cross cult',
-    'de vliegende hollander', 'delcourt', 'dino comics', 'egmont ehapa',
-    'elvifrance', 'epucol', 'fibra', 'g floy studio', 'hjemmet',
-    'juniorpress bv', 'le temeraire', 'nasha idea', 'panini comics',
-    'play press', 'planeta deagostini', 'saldapress', 'semic', 'semic sa',
-    'silvester strips', 'soleil', 'splitter', 'tm semic', 'unicorn comics cz',
-    'urban comics'
+    'abril', 'akita shoten', 'apart forlag', 'arboris', 'asahi sonorama',
+    'asukashinsha', 'atlas contact', 'bamboo', 'bb art', 'bladkompaniet as',
+    'bragelonne', 'bunte dimensionen', 'carlsen comics', 'centerforlaget',
+    'classics williams', 'comicplus', 'comics centrum', 'comix art', 'crew',
+    'cross cult', 'dargaud', 'dargaud benelux', 'de vliegende hollander',
+    'delcourt', 'dino comics', 'dupuis', 'edifumetto', 'egmont ehapa',
+    'egmont estonia', 'egmont publishing a s', 'elvifrance', 'epix', 'epucol',
+    'extrem erfolgreich enterprises', 'fibra', 'fluide glacial',
+    'g floy studio', 'geillustreerde pers', 'goldmann', 'hakusensha',
+    'hemmets journal ab', 'heyne', 'hjemmet', 'jade dynasty',
+    'juniorpress bv', 'kadokawa shoten', 'kobunsha', 'kodansha',
+    'kult editionen', 'le lombard', 'le temeraire', 'nasha idea',
+    'ovni press', 'panini comics', 'pika edition', 'planeta deagostini',
+    'play press', 'reprodukt', 'saldapress', 'salleck publications',
+    'satellitforlaget', 'semic',
+    'semic press', 'semic sa', 'shogakukan', 'shonen gahosha', 'shueisha',
+    'siam inter', 'silvester strips', 'soleil', 'splitter', 'system comics',
+    'takeshobo', 'tm semic', 'tokyopop gmbh', 'unicorn comics cz',
+    'urban comics', 'volksverlag'
 }
 _foreign_publisher_words = {
-    'brasil', 'ediciones', 'editora', 'editorial', 'edizioni', 'espana',
-    'forlag', 'france', 'italia', 'polska', 'uitgeverij', 'verlag'
+    'brasil', 'ediciones', 'editora', 'editore', 'editorial', 'editoriale',
+    'editrice', 'edizioni', 'espana', 'forlag', 'france', 'italia', 'polska',
+    'uitgeverij', 'verlag'
 }
+
+_languages = (
+    'argentin(?:e|ian)|brazilian|bulgarian|catalan|chinese|croatian|czech|'
+    'danish|dutch|estonian|finnish|flemish|french|german|greek|hungarian|'
+    'icelandic|indonesian|italian|japanese|korean|mexican|norwegian|polish|'
+    'portuguese|romanian|russian|serbian|slovak|slovenian|spanish|swedish|'
+    'thai|turkish|ukrainian'
+)
+_countries = (
+    'argentina|belgium|brazil|china|croatia|denmark|danmark|finland|france|'
+    'germany|greece|hungary|italy|japan|mexico|norway|poland|portugal|russia|'
+    'spain|sweden|the netherlands|turkey'
+)
+# Descriptions of foreign editions say so right away: "German translation of
+# Batman.", "Published by the Brazilian wing of Panini Comics.", "Mexican
+# publication.", "Series of French collections.", "Batman comics from Italy."
+_foreign_edition_regex = compile(
+    r'^(?!.{0,80}\benglish\b).{0,40}?(?:'
+    rf'\b(?:{_languages})\b(?:\s\([^)]*\))?(?:[\s-]\w+){{0,2}}?[\s-]'
+    r'(?:publications?|translations?|editions?|reprints?|collections?|'
+    r'language|wing|version)\b|'
+    rf'\bpublished in (?:{_countries}|{_languages})\b|'
+    rf'\bfrom (?:{_countries})\.?$)',
+    IGNORECASE
+)
+_html_tag_regex = compile(r'<[^>]*>')
 
 _cv_link_regex = compile(
     r'comicvine\.gamespot\.com/(?:[^/\s]+/)?4050-(\d+)', IGNORECASE
@@ -204,6 +245,26 @@ def is_foreign_publisher(publisher: str) -> bool:
     )
 
 
+def is_foreign_edition(
+    publisher: Union[str, None],
+    description: Union[str, None]
+) -> bool:
+    """Whether a volume is published in another language than English.
+
+    Args:
+        publisher (Union[str, None]): The name of the publisher.
+        description (Union[str, None]): The description, as text or HTML.
+
+    Returns:
+        bool: Whether it is, as far as can be told.
+    """
+    if is_foreign_publisher(publisher or ''):
+        return True
+
+    start = _html_tag_regex.sub(' ', (description or '')[:1000])
+    return _foreign_edition_regex.match(' '.join(start.split())) is not None
+
+
 @lru_cache(maxsize=8192)
 def _get_words(title: str) -> Tuple[str, ...]:
     """Split a title into words, without case, accents and punctuation."""
@@ -337,30 +398,84 @@ def score_title(
     return score
 
 
+def _score_volume_title(title: str, volume: VolumeMetadata) -> float:
+    """Rate how well the title or an alias of a volume fits a title."""
+    return max(
+        score_title(title, volume['title'], volume['publisher']),
+        *(
+            # Not above a volume that really has the title
+            score_title(title, alias) - 4
+            for alias in volume['aliases']
+        ),
+        0.0
+    )
+
+
+def has_good_title(query: VolumeQuery, volumes: List[VolumeMetadata]) -> bool:
+    """Whether any of the volumes has the title that is searched for, apart
+    from a typo or a missing word.
+
+    Args:
+        query (VolumeQuery): What is searched for.
+        volumes (List[VolumeMetadata]): The search results.
+
+    Returns:
+        bool: Whether there is one.
+    """
+    return any(
+        _score_volume_title(query.title, volume) >= GOOD_TITLE_SCORE
+        for volume in volumes
+        if not volume['translated']
+    )
+
+
+def get_misspelled_word(
+    title: str,
+    volumes: List[VolumeMetadata]
+) -> Union[str, None]:
+    """Find the word in the title that is probably misspelled. ComicVine only
+    returns volumes with the exact words, so that is a word that isn't in any of
+    the search results.
+
+    Args:
+        title (str): The title that was searched for.
+        volumes (List[VolumeMetadata]): All search results for the title.
+
+    Returns:
+        Union[str, None]: The longest one of such words, or `None` if there
+            aren't any (that are long enough to do something with).
+    """
+    found_names = {
+        ''.join(_get_words(name))
+        for volume in volumes
+        for name in (volume['title'], *volume['aliases'])
+    }
+    return max(
+        (
+            word
+            for word in _get_words(title)
+            if len(word) >= 5
+            and not word.isdigit()
+            and not any(word in name for name in found_names)
+        ),
+        key=len,
+        default=None
+    )
+
+
 def _score_volume(
     query: VolumeQuery,
     volume: VolumeMetadata
 ) -> Tuple[VolumeMatch, float]:
     """Rate how likely it is that a volume is the one that is searched for."""
-    def best_title_score(title: str) -> float:
-        return max(
-            score_title(title, volume['title'], volume['publisher']),
-            *(
-                # Not above a volume that really has the title
-                score_title(title, alias) - 4
-                for alias in volume['aliases']
-            ),
-            0.0
-        )
-
-    title_score = best_title_score(query.title)
+    title_score = _score_volume_title(query.title, volume)
     long_title = expand_abbreviation(query.title)
     if long_title:
-        title_score = max(title_score, best_title_score(long_title))
+        title_score = max(title_score, _score_volume_title(long_title, volume))
 
     year_in_title = False
     if query.full_title:
-        full_title_score = best_title_score(query.full_title)
+        full_title_score = _score_volume_title(query.full_title, volume)
         if full_title_score >= EXACT_TITLE_SCORE:
             title_score = full_title_score
             year_in_title = True

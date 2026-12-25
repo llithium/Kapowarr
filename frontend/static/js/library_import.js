@@ -941,7 +941,7 @@ function searchComicVine() {
 			const meta = [];
 			if (result.publisher) meta.push(result.publisher);
 			meta.push(plural(result.issue_count, 'issue'));
-			if (result.translated) meta.push('translated');
+			if (result.translated) meta.push('not in English');
 			entry.querySelector('.li-result-meta').textContent = meta.join(' · ');
 			const chips = entry.querySelector('.li-result-chips');
 			if (result.already_added) reasons.unshift('In your library');
